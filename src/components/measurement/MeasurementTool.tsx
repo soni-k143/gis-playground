@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as turf from "@turf/turf";
 import { useCesiumViewer } from "@/src/hooks/Usecesiumviewer";
+import TerrainToggle from "@/src/components/ui/TerrainToggle";
 
 type MeasureMode = "distance" | "polyline" | "area" | "point" | null;
 
@@ -49,7 +50,15 @@ function formatLonLat(lon: number, lat: number): string {
 }
 
 export default function MeasurementTool() {
-  const { containerRef, viewerRef, cesiumRef, ready } = useCesiumViewer();
+  const {
+    containerRef,
+    viewerRef,
+    cesiumRef,
+    ready,
+    terrainEnabled,
+    terrainLoading,
+    toggleTerrain,
+  } = useCesiumViewer();
 
   const [mode, setMode] = useState<MeasureMode>(null);
   const [distanceResult, setDistanceResult] = useState<DistanceResult | null>(null);
@@ -558,6 +567,16 @@ export default function MeasurementTool() {
               Stop
             </button>
           )}
+
+          {/* Separator */}
+          <div className="mx-1 self-stretch border-l border-gray-700" />
+
+          <TerrainToggle
+            enabled={terrainEnabled}
+            loading={terrainLoading}
+            disabled={!ready}
+            onToggle={toggleTerrain}
+          />
         </div>
       </div>
 

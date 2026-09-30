@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import * as turf from "@turf/turf";
+import type { Feature } from "geojson";
 import { buildGeometryFeature, MIN_POINTS, TOOL_LABELS, type GeometryType } from "@/src/lib/geometryBuilder";
 
 const ACCENT = "#00c4a1";
@@ -10,6 +11,7 @@ export interface DrawnFeature {
   id: string;
   type: GeometryType;
   controlPoints: [number, number][];
+  geojson: Feature;
   valid: boolean;
   errors: string[];
   measurement?: string;
@@ -208,6 +210,7 @@ export function useDrawing(
         id: `${tool}-${idCounterRef.current}`,
         type: tool,
         controlPoints: built.controlPoints,
+        geojson: built.geojson,
         valid: built.valid,
         errors: built.errors,
         measurement: built.measurement,

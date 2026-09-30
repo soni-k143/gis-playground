@@ -4,11 +4,28 @@ import { useCesiumViewer } from "@/src/hooks/Usecesiumviewer";
 import { useDrawing } from "@/src/hooks/useDrawing";
 import { useUnsavedChangesWarning } from "@/src/hooks/useUnsavedChangesWarning";
 import { TOOL_LABELS, type GeometryType } from "@/src/lib/geometryBuilder";
+import TerrainToggle from "@/src/components/ui/TerrainToggle";
 
 export default function GeometryPlayground() {
-  const { containerRef, viewerRef, cesiumRef, ready } = useCesiumViewer();
-  const { features, activeTool, statusMessage, startTool, cancelDrawing, clearAll, removeFeature } =
-    useDrawing(viewerRef, cesiumRef);
+  const {
+    containerRef,
+    viewerRef,
+    cesiumRef,
+    ready,
+    terrainEnabled,
+    terrainLoading,
+    toggleTerrain,
+  } = useCesiumViewer();
+
+  const {
+    features,
+    activeTool,
+    statusMessage,
+    startTool,
+    cancelDrawing,
+    clearAll,
+    removeFeature,
+  } = useDrawing(viewerRef, cesiumRef);
 
   useUnsavedChangesWarning(features.length > 0);
 
@@ -54,6 +71,16 @@ export default function GeometryPlayground() {
           >
             Clear all
           </button>
+
+          {/* Separator */}
+          <div className="mx-1 self-stretch border-l border-gray-700" />
+
+          <TerrainToggle
+            enabled={terrainEnabled}
+            loading={terrainLoading}
+            disabled={!ready}
+            onToggle={toggleTerrain}
+          />
         </div>
       </div>
 

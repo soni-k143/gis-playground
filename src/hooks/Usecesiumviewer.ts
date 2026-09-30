@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 export interface CesiumDestination {
   longitude: number;
@@ -28,6 +28,12 @@ export interface UseCesiumViewerResult {
   viewerRef: RefObject<import("cesium").Viewer | null>;
   cesiumRef: RefObject<typeof import("cesium") | null>;
   ready: boolean;
+  /** Whether real-world terrain elevation is currently applied to the globe. */
+  terrainEnabled: boolean;
+  /** True while a terrain provider is being fetched from Cesium Ion. */
+  terrainLoading: boolean;
+  /** Switches between flat-ellipsoid terrain (default) and Cesium World Terrain. */
+  toggleTerrain: () => void;
 }
 
 const DEFAULT_DESTINATION: CesiumDestination = {
@@ -59,6 +65,16 @@ export function useCesiumViewer(
   const viewerRef = useRef<import("cesium").Viewer | null>(null);
   const cesiumRef = useRef<typeof import("cesium") | null>(null);
   const [ready, setReady] = useState(false);
+
+  const [terrainEnabled, setTerrainEnabled] = useState(false);
+  const [terrainLoading, setTerrainLoading] = useState(false);
+  // Cesium World Terrain is a network-fetched Ion asset — cache the resolved
+  // provider so switching the toggle off and back on doesn't refetch it.
+  const worldTerrainProviderRef = useRef<import("cesium").TerrainProvider | null>(null);
+  // Guards against a rapid double-toggle: only the most recent request's
+  // result is applied, so an accidental double-click can't leave the
+  // terrain in the state before last (a stale, already-superseded load).
+  const terrainRequestIdRef = useRef(0);
 
   // Capture the options passed on the mounting render only; see the
   // "read at mount time only" note above.
@@ -120,8 +136,82 @@ export function useCesiumViewer(
       }
       cesiumRef.current = null;
       setReady(false);
+      worldTerrainProviderRef.current = null;
+      terrainRequestIdRef.current += 1; // invalidate any in-flight terrain load
+      setTerrainEnabled(false);
+      setTerrainLoading(false);
     };
   }, []);
 
-  return { containerRef, viewerRef, cesiumRef, ready };
+  const toggleTerrain = useCallback(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || !Cesium) return;
+
+    const requestId = ++terrainRequestIdRef.current;
+    const turningOn = !terrainEnabled;
+
+    if (!turningOn) {
+      // Back to flat: cheap and synchronous, no network involved.
+      viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider();
+      viewer.scene.globe.depthTestAgainstTerrain = false;
+      viewer.scene.requestRender();
+      setTerrainEnabled(false);
+      return;
+    }
+
+    setTerrainLoading(true);
+
+    const applyProvider = (provider: import("cesium").TerrainProvider) => {
+      if (requestId !== terrainRequestIdRef.current) return; // superseded by a later toggle
+      worldTerrainProviderRef.current = provider;
+      viewer.terrainProvider = provider;
+      viewer.scene.globe.depthTestAgainstTerrain = true;
+      viewer.scene.requestRender();
+      setTerrainEnabled(true);
+      setTerrainLoading(false);
+    };
+
+    if (worldTerrainProviderRef.current) {
+      applyProvider(worldTerrainProviderRef.current);
+      return;
+    }
+
+    // Cesium World Terrain is Ion asset 1. Different Cesium releases have
+    // exposed this under different names over time — try the modern async
+    // factory first, since that's what recent releases use.
+    const load = async (): Promise<import("cesium").TerrainProvider> => {
+      const cesiumAny = Cesium as unknown as Record<string, unknown>;
+      if (typeof cesiumAny.createWorldTerrainAsync === "function") {
+        return (cesiumAny.createWorldTerrainAsync as (opts: Record<string, unknown>) => Promise<import("cesium").TerrainProvider>)({
+          requestVertexNormals: true,
+        });
+      }
+      throw new Error(
+        "This Cesium build doesn't expose createWorldTerrainAsync. Check your installed " +
+          "cesium package version — newer releases may need Cesium.Terrain.fromWorldTerrain() " +
+          "with viewer.scene.setTerrain() instead."
+      );
+    };
+
+    load()
+      .then(applyProvider)
+      .catch((error) => {
+        console.error("Failed to load Cesium World Terrain:", error);
+        if (requestId === terrainRequestIdRef.current) {
+          setTerrainLoading(false);
+          setTerrainEnabled(false);
+        }
+      });
+  }, [terrainEnabled]);
+
+  return {
+    containerRef,
+    viewerRef,
+    cesiumRef,
+    ready,
+    terrainEnabled,
+    terrainLoading,
+    toggleTerrain,
+  };
 }
