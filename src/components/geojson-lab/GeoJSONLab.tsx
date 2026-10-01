@@ -30,52 +30,13 @@ export default function GeoJSONLab() {
   const [geometries, setGeometries] = useState<LoadedGeometry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   const dataSourcRef = useRef<import("cesium").GeoJsonDataSource | null>(null);
   const entitiesRef = useRef<import("cesium").Entity[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useUnsavedChangesWarning(isDirty);
-
-  // ── Load GeoJSON from file ─────────────────────────────────────────────────
-  const loadFile = useCallback(
-    (file: File) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        try {
-          const content = e.target?.result as string;
-          const parsed = JSON.parse(content) as FeatureCollection | Feature;
-
-          // Normalize to FeatureCollection
-          const fc: FeatureCollection =
-            parsed.type === "FeatureCollection"
-              ? parsed
-              : { type: "FeatureCollection", features: [parsed] };
-
-          setGeojson(fc);
-          setRawJson(JSON.stringify(fc, null, 2));
-          setError(null);
-          setIsDirty(false);
-
-          renderGeoJSON(fc);
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          setError(`Failed to parse file: ${msg}`);
-          setGeojson(null);
-          setRawJson("");
-          setGeometries([]);
-        }
-      };
-      reader.readAsText(file);
-    },
-    []
-  );
-
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) loadFile(file);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
 
   // ── Render GeoJSON on globe ───────────────────────────────────────────────
   const renderGeoJSON = useCallback(
@@ -119,6 +80,71 @@ export default function GeoJSONLab() {
     },
     [viewerRef, cesiumRef]
   );
+
+  // ── Load GeoJSON from file ─────────────────────────────────────────────────
+  const loadFile = useCallback(
+    (file: File) => {
+      // Warn if file is large (>10MB)
+      const fileSizeMB = file.size / (1024 * 1024);
+      if (fileSizeMB > 10) {
+        setError(
+          `Warning: File is ${fileSizeMB.toFixed(1)}MB. Large files may take a moment to load.`
+        );
+      }
+
+      setIsLoading(true);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        // Use setTimeout to prevent blocking the UI during parsing
+        setTimeout(() => {
+          try {
+            const content = e.target?.result as string;
+            const parsed = JSON.parse(content) as FeatureCollection | Feature;
+
+            // Normalize to FeatureCollection
+            const fc: FeatureCollection =
+              parsed.type === "FeatureCollection"
+                ? parsed
+                : { type: "FeatureCollection", features: [parsed] };
+
+            setGeojson(fc);
+            // Truncate JSON display for very large files to avoid performance issues
+            const jsonStr = JSON.stringify(fc, null, 2);
+            const truncatedJson =
+              jsonStr.length > 500000
+                ? jsonStr.substring(0, 500000) +
+                  "\n\n... (truncated for display - file is too large to show in editor)"
+                : jsonStr;
+            setRawJson(truncatedJson);
+            setError(null);
+            setIsDirty(false);
+            setIsLoading(false);
+
+            renderGeoJSON(fc);
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            setError(`Failed to parse file: ${msg}`);
+            setGeojson(null);
+            setRawJson("");
+            setGeometries([]);
+            setIsLoading(false);
+          }
+        }, 0);
+      };
+      reader.onerror = () => {
+        setError("Failed to read file");
+        setIsLoading(false);
+      };
+      reader.readAsText(file);
+    },
+    [renderGeoJSON]
+  );
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) loadFile(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
   // ── Update from raw JSON editor ────────────────────────────────────────────
   const handleJsonChange = (newJson: string) => {
@@ -248,7 +274,9 @@ export default function GeoJSONLab() {
         <div>
           <h1 className="text-xl font-semibold text-white">GeoJSON Lab</h1>
           <p className="text-sm text-gray-400">
-            {geojson
+            {isLoading
+              ? "Loading file…"
+              : geojson
               ? `${geometries.length} feature(s) loaded`
               : "Import a .geojson file to get started"}
           </p>
@@ -264,9 +292,10 @@ export default function GeoJSONLab() {
           />
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-lg bg-[#00c4a1] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#00b394]"
+            disabled={isLoading}
+            className="rounded-lg bg-[#00c4a1] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#00b394] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Import File
+            {isLoading ? "Loading..." : "Import File"}
           </button>
 
           {geojson && (
