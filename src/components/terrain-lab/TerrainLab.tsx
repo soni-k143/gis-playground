@@ -2,29 +2,34 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as turf from "@turf/turf";
-import type { Feature, Point, LineString } from "geojson";
 import { useCesiumViewer } from "@/src/hooks/Usecesiumviewer";
 import { useUnsavedChangesWarning } from "@/src/hooks/useUnsavedChangesWarning";
 import TerrainToggle from "@/src/components/ui/TerrainToggle";
 
 const ACCENT = "#00c4a1";
-const PROFILE_COLOR = "#f59e0b"; // amber
+const PROFILE_COLOR = "#f59e0b";
+const MAX_SAMPLES = 500;
 
-interface ElevationPoint {
-  id: string;
-  lat: number;
+interface SamplePoint {
   lon: number;
+  lat: number;
+  elevation: number;
+}
+
+interface PointResult {
+  id: string;
+  lon: number;
+  lat: number;
   elevation: number;
 }
 
 interface ElevationProfile {
   id: string;
-  label: string;
-  points: ElevationPoint[];
-  distance: number; // km
+  points: SamplePoint[];
+  distanceKm: number;
   minElev: number;
   maxElev: number;
-  maxSlope: number; // degrees
+  maxSlopeDeg: number;
 }
 
 export default function TerrainLab() {
@@ -40,307 +45,273 @@ export default function TerrainLab() {
 
   const [mode, setMode] = useState<"point" | "profile">("point");
   const [isDrawing, setIsDrawing] = useState(false);
-  const [drawPoints, setDrawPoints] = useState<[number, number][]>([]);
+  const [clicks, setClicks] = useState<[number, number][]>([]);
+  const [pointResults, setPointResults] = useState<PointResult[]>([]);
   const [profiles, setProfiles] = useState<ElevationProfile[]>([]);
+  const [hover, setHover] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hoveredElevation, setHoveredElevation] = useState<number | null>(null);
 
-  const profileCounterRef = useRef(0);
-  const profileEntityIdsRef = useRef<string[]>([]);
-  const screenSpaceHandlerRef = useRef<import("cesium").ScreenSpaceEventHandler | null>(
-    null
-  );
+  const idCounterRef = useRef(0);
+  const entityIdsRef = useRef<string[]>([]);
+  const autoEnabledRef = useRef(false);
 
-  useUnsavedChangesWarning(drawPoints.length > 0 || profiles.length > 0);
+  useUnsavedChangesWarning(profiles.length > 0 || pointResults.length > 0);
 
-  // ── Terrain must be enabled ────────────────────────────────────────────────
+  // Terrain is required for sampling. Turn it on once, not on every render.
   useEffect(() => {
-    if (ready && !terrainEnabled) {
+    if (ready && !terrainEnabled && !terrainLoading && !autoEnabledRef.current) {
+      autoEnabledRef.current = true;
       toggleTerrain();
     }
-  }, [ready, terrainEnabled, toggleTerrain]);
+  }, [ready, terrainEnabled, terrainLoading, toggleTerrain]);
 
-  // ── Sample elevation at a point ─────────────────────────────────────────────
-  const sampleElevation = useCallback(
-    async (lon: number, lat: number): Promise<number | null> => {
-      const Cesium = cesiumRef.current;
-      if (!Cesium) return null;
-
-      try {
-        const terrainProvider = Cesium.Ion.defaultAccessToken
-          ? await Cesium.createWorldTerrainAsync()
-          : null;
-
-        if (!terrainProvider) {
-          // Fallback: use viewer's terrain provider if available
-          const viewer = viewerRef.current;
-          if (!viewer) return null;
-          const provider = viewer.terrainProvider;
-          if (!provider) return null;
-
-          const cartographic = Cesium.Cartographic.fromDegrees(lon, lat);
-          const positions = [cartographic];
-
-          // Use sampleTerrainMostDetailed for accurate elevation
-          const sampledPositions = await Cesium.sampleTerrainMostDetailed(
-            provider,
-            positions
-          );
-
-          if (sampledPositions && sampledPositions[0]) {
-            return sampledPositions[0].height || 0;
-          }
-          return null;
-        }
-
-        const cartographic = Cesium.Cartographic.fromDegrees(lon, lat);
-        const positions = [cartographic];
-        const sampledPositions = await Cesium.sampleTerrainMostDetailed(
-          terrainProvider,
-          positions
-        );
-
-        if (sampledPositions && sampledPositions[0]) {
-          return sampledPositions[0].height || 0;
-        }
-        return null;
-      } catch (err) {
-        console.error("Elevation sampling error:", err);
-        return null;
-      }
-    },
-    [cesiumRef, viewerRef]
-  );
-
-  // ── Sample elevation along a profile ────────────────────────────────────────
-  const sampleProfile = useCallback(
-    async (points: [number, number][]) => {
-      if (points.length < 2) {
-        setError("Need at least 2 points for a profile.");
-        return;
-      }
-
-      setError(null);
-      const Cesium = cesiumRef.current;
-      if (!Cesium) return;
-
-      try {
-        // Create a line from the points
-        const line = turf.lineString(points);
-        const distance = turf.length(line, { units: "kilometers" });
-
-        // Sample along the line at regular intervals
-        const samples = Math.min(Math.max(50, Math.floor(distance * 20)), 500); // 50-500 samples
-        const sampledPoints: ElevationPoint[] = [];
-
-        for (let i = 0; i <= samples; i++) {
-          const along = turf.along(line, (distance / samples) * i, {
-            units: "kilometers",
-          });
-          const [lon, lat] = along.geometry.coordinates;
-
-          const elevation = await sampleElevation(lon, lat);
-          if (elevation !== null) {
-            sampledPoints.push({
-              id: `${i}`,
-              lat,
-              lon,
-              elevation,
-            });
-          }
-        }
-
-        if (sampledPoints.length === 0) {
-          setError("Failed to sample terrain data. Is terrain enabled?");
-          return;
-        }
-
-        // Calculate statistics
-        const elevations = sampledPoints.map((p) => p.elevation);
-        const minElev = Math.min(...elevations);
-        const maxElev = Math.max(...elevations);
-
-        // Calculate max slope (elevation change / horizontal distance)
-        let maxSlope = 0;
-        for (let i = 1; i < sampledPoints.length; i++) {
-          const p1 = sampledPoints[i - 1];
-          const p2 = sampledPoints[i];
-          const elevChange = Math.abs(p2.elevation - p1.elevation);
-          const horizDist = turf.distance([p1.lon, p1.lat], [p2.lon, p2.lat], {
-            units: "kilometers",
-          });
-          if (horizDist > 0) {
-            const slope = Math.atan(elevChange / horizDist) * (180 / Math.PI);
-            maxSlope = Math.max(maxSlope, slope);
-          }
-        }
-
-        profileCounterRef.current += 1;
-        const profileId = `profile-${profileCounterRef.current}`;
-        const profile: ElevationProfile = {
-          id: profileId,
-          label: `Profile ${profileCounterRef.current}`,
-          points: sampledPoints,
-          distance,
-          minElev,
-          maxElev,
-          maxSlope,
-        };
-
-        setProfiles((prev) => [...prev, profile]);
-        renderProfile(profile);
-        setDrawPoints([]);
-        setIsDrawing(false);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setError(`Failed to sample profile: ${msg}`);
-      }
-    },
-    [sampleElevation]
-  );
-
-  // ── Render profile on globe ────────────────────────────────────────────────
-  const renderProfile = useCallback(
-    (profile: ElevationProfile) => {
+  // ── Picking: pickPosition when supported, ellipsoid as fallback ────────────
+  const pickEarth = useCallback(
+    (screenPos: import("cesium").Cartesian2) => {
       const viewer = viewerRef.current;
       const Cesium = cesiumRef.current;
-      if (!viewer || !Cesium) return;
+      if (!viewer || !Cesium) return null;
 
-      try {
-        // Draw a polyline for the profile path
-        const positions = profile.points.map((p) =>
-          Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.elevation + 50)
-        );
-
-        viewer.entities.add({
-          id: profile.id,
-          polyline: {
-            positions,
-            width: 3,
-            material: Cesium.Color.fromCssColorString(PROFILE_COLOR),
-            clampToGround: false,
-            // disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        });
-
-        // Add start and end markers
-        if (profile.points.length > 0) {
-          const start = profile.points[0];
-          const end = profile.points[profile.points.length - 1];
-
-          viewer.entities.add({
-            id: `${profile.id}-start`,
-            position: Cesium.Cartesian3.fromDegrees(start.lon, start.lat, start.elevation),
-            point: {
-              pixelSize: 8,
-              color: Cesium.Color.GREEN,
-              outlineColor: Cesium.Color.WHITE,
-              outlineWidth: 2,
-            },
-          });
-
-          viewer.entities.add({
-            id: `${profile.id}-end`,
-            position: Cesium.Cartesian3.fromDegrees(end.lon, end.lat, end.elevation),
-            point: {
-              pixelSize: 8,
-              color: Cesium.Color.RED,
-              outlineColor: Cesium.Color.WHITE,
-              outlineWidth: 2,
-            },
-          });
-        }
-
-        profileEntityIdsRef.current.push(profile.id, `${profile.id}-start`, `${profile.id}-end`);
-        viewer.scene.requestRender();
-      } catch (err) {
-        console.error("Render profile error:", err);
+      const scene = viewer.scene;
+      let cart: import("cesium").Cartesian3 | undefined;
+      if (scene.pickPositionSupported) {
+        cart = scene.pickPosition(screenPos);
       }
+      if (!cart) {
+        cart = viewer.camera.pickEllipsoid(screenPos, scene.globe.ellipsoid);
+      }
+      if (!cart) return null;
+
+      const carto = Cesium.Cartographic.fromCartesian(cart);
+      return {
+        lon: Cesium.Math.toDegrees(carto.longitude),
+        lat: Cesium.Math.toDegrees(carto.latitude),
+        height: carto.height,
+      };
     },
     [viewerRef, cesiumRef]
   );
 
-  // ── Handle mouse clicks for drawing ────────────────────────────────────────
+  // ── Batch elevation sampling from the viewer's existing terrain provider ───
+  const sampleHeights = useCallback(
+    async (coords: [number, number][]): Promise<number[]> => {
+      const viewer = viewerRef.current;
+      const Cesium = cesiumRef.current;
+      if (!viewer || !Cesium) throw new Error("Viewer not ready");
+
+      const carto = coords.map(([lon, lat]) => Cesium.Cartographic.fromDegrees(lon, lat));
+      const sampled = await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, carto);
+      return sampled.map((c) => c.height ?? 0);
+    },
+    [viewerRef, cesiumRef]
+  );
+
+  const addMarker = useCallback(
+    (lon: number, lat: number, elevation: number, id: string) => {
+      const viewer = viewerRef.current;
+      const Cesium = cesiumRef.current;
+      if (!viewer || !Cesium) return;
+      viewer.entities.add({
+        id,
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, elevation),
+        point: {
+          pixelSize: 8,
+          color: Cesium.Color.fromCssColorString(ACCENT),
+          outlineColor: Cesium.Color.WHITE,
+          outlineWidth: 2,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+      entityIdsRef.current.push(id);
+      viewer.scene.requestRender();
+    },
+    [viewerRef, cesiumRef]
+  );
+
+  // ── Click and hover handlers (re-bound when mode or drawing state changes) ──
   useEffect(() => {
     if (!ready || !isDrawing) return;
-
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!viewer || !Cesium) return;
 
-    let handler = screenSpaceHandlerRef.current;
-    if (!handler) {
-      handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-      screenSpaceHandlerRef.current = handler;
-    }
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
 
-    const onLeftClick = (e: any) => {
-      const earthPosition = viewer.scene.pickPosition(e.position);
-      if (!earthPosition) return;
+    handler.setInputAction((e: { position: import("cesium").Cartesian2 }) => {
+      const picked = pickEarth(e.position);
+      if (!picked) return;
 
-      const cartographic = Cesium.Cartographic.fromCartesian(earthPosition);
-      const lon = Cesium.Math.toDegrees(cartographic.longitude);
-      const lat = Cesium.Math.toDegrees(cartographic.latitude);
+      if (mode === "point") {
+        setBusy(true);
+        setError(null);
+        sampleHeights([[picked.lon, picked.lat]])
+          .then(([elevation]) => {
+            idCounterRef.current += 1;
+            const id = `terrainlab-${idCounterRef.current}`;
+            setPointResults((prev) => [
+              ...prev,
+              { id, lon: picked.lon, lat: picked.lat, elevation },
+            ]);
+            addMarker(picked.lon, picked.lat, elevation, id);
+          })
+          .catch((err: unknown) => {
+            setError(`Sampling failed: ${err instanceof Error ? err.message : String(err)}`);
+          })
+          .finally(() => setBusy(false));
+      } else {
+        setClicks((prev) => [...prev, [picked.lon, picked.lat]]);
+        idCounterRef.current += 1;
+        const id = `terrainlab-${idCounterRef.current}`;
+        addMarker(picked.lon, picked.lat, picked.height, id);
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
-      setDrawPoints((prev) => [...prev, [lon, lat]]);
-
-      // Add a marker on the globe
-      viewer.entities.add({
-        position: earthPosition,
-        point: {
-          pixelSize: 6,
-          color: Cesium.Color.fromCssColorString(ACCENT),
-          outlineColor: Cesium.Color.WHITE,
-          outlineWidth: 1,
-        },
-      });
-
-      viewer.scene.requestRender();
-    };
-
-    const onMouseMove = (e: any) => {
-      const earthPosition = viewer.scene.pickPosition(e.endPosition);
-      if (!earthPosition) return;
-
-      const cartographic = Cesium.Cartographic.fromCartesian(earthPosition);
-      const elev = Math.round(cartographic.height * 10) / 10;
-      setHoveredElevation(elev);
-    };
-
-    handler.setInputAction(onLeftClick, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-    handler.setInputAction(onMouseMove, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+    handler.setInputAction((e: { endPosition: import("cesium").Cartesian2 }) => {
+      const picked = pickEarth(e.endPosition);
+      if (picked) setHover(picked.height);
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
     return () => {
-      handler?.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_CLICK);
-      handler?.removeInputAction(Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+      handler.destroy();
+      setHover(null);
     };
-  }, [ready, isDrawing, viewerRef, cesiumRef]);
+  }, [ready, isDrawing, mode, viewerRef, cesiumRef, pickEarth, sampleHeights, addMarker]);
 
-  // ── Clear all ──────────────────────────────────────────────────────────────
-  const clearAll = useCallback(() => {
+  // ── Finish an elevation profile ────────────────────────────────────────────
+  const finishProfile = useCallback(async () => {
     const viewer = viewerRef.current;
-    if (viewer) {
-      // Remove all profile entities
-      profileEntityIdsRef.current.forEach((id) => {
-        viewer.entities.removeById(id);
-      });
-      profileEntityIdsRef.current = [];
-
-      // Remove all draw point markers
-      viewer.entities.values.forEach((entity) => {
-        if (!entity.id || (typeof entity.id === "string" && !entity.id.startsWith("highlight"))) {
-          viewer.entities.remove(entity);
-        }
-      });
-
-      viewer.scene.requestRender();
+    const Cesium = cesiumRef.current;
+    if (!viewer || !Cesium) return;
+    if (clicks.length < 2) {
+      setError("Click at least 2 points to build a profile.");
+      return;
     }
 
-    setDrawPoints([]);
-    setProfiles([]);
+    setBusy(true);
     setError(null);
+    try {
+      const line = turf.lineString(clicks);
+      const distanceKm = turf.length(line, { units: "kilometers" });
+      const n = Math.min(MAX_SAMPLES, Math.max(20, Math.round(distanceKm * 20)));
+
+      const samples: [number, number][] = [];
+      for (let i = 0; i <= n; i++) {
+        const [lon, lat] = turf.along(line, (distanceKm * i) / n, {
+          units: "kilometers",
+        }).geometry.coordinates;
+        samples.push([lon, lat]);
+      }
+
+      const heights = await sampleHeights(samples);
+      const points: SamplePoint[] = samples.map(([lon, lat], i) => ({
+        lon,
+        lat,
+        elevation: heights[i],
+      }));
+
+      let maxSlopeDeg = 0;
+      for (let i = 1; i < points.length; i++) {
+        const horizM = turf.distance(samples[i - 1], samples[i], { units: "meters" });
+        const rise = Math.abs(points[i].elevation - points[i - 1].elevation);
+        if (horizM > 0) {
+          maxSlopeDeg = Math.max(maxSlopeDeg, (Math.atan(rise / horizM) * 180) / Math.PI);
+        }
+      }
+
+      idCounterRef.current += 1;
+      const id = `terrainlab-${idCounterRef.current}`;
+      const elevations = heights;
+
+      const profile: ElevationProfile = {
+        id,
+        points,
+        distanceKm,
+        minElev: Math.min(...elevations),
+        maxElev: Math.max(...elevations),
+        maxSlopeDeg,
+      };
+
+      viewer.entities.add({
+        id,
+        polyline: {
+          positions: points.map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.elevation + 5)),
+          width: 3,
+          material: Cesium.Color.fromCssColorString(PROFILE_COLOR),
+          clampToGround: false,
+          // disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+      entityIdsRef.current.push(id);
+      viewer.scene.requestRender();
+
+      setProfiles((prev) => [...prev, profile]);
+      setClicks([]);
+      setIsDrawing(false);
+    } catch (err: unknown) {
+      setError(`Profile failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [clicks, sampleHeights, viewerRef, cesiumRef]);
+
+  // ── Removal and clearing (tracked by ID, never mutating during iteration) ──
+  const removeEntity = useCallback(
+    (id: string) => {
+      const viewer = viewerRef.current;
+      if (viewer) {
+        viewer.entities.removeById(id);
+        viewer.entities.removeById(`${id}-marker`);
+        viewer.scene.requestRender();
+      }
+      entityIdsRef.current = entityIdsRef.current.filter((x) => x !== id);
+    },
+    [viewerRef]
+  );
+
+  const removeProfile = (id: string) => {
+    removeEntity(id);
+    setProfiles((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const removePoint = (id: string) => {
+    removeEntity(id);
+    setPointResults((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const clearAll = () => {
+    const viewer = viewerRef.current;
+    if (viewer) {
+      entityIdsRef.current.forEach((id) => viewer.entities.removeById(id));
+      viewer.scene.requestRender();
+    }
+    entityIdsRef.current = [];
+    setClicks([]);
+    setPointResults([]);
+    setProfiles([]);
     setIsDrawing(false);
-  }, [viewerRef]);
+    setError(null);
+    setHover(null);
+  };
+
+  const switchMode = (next: "point" | "profile") => {
+    setMode(next);
+    setIsDrawing(false);
+    setClicks([]);
+    setError(null);
+  };
+
+  const zoomTo = (points: { lon: number; lat: number }[]) => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || !Cesium || points.length === 0) return;
+    const bs = Cesium.BoundingSphere.fromPoints(
+      points.map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, 0))
+    );
+    viewer.camera.flyToBoundingSphere(bs, { duration: 0.8 });
+  };
+
+  const hasResults = pointResults.length > 0 || profiles.length > 0 || clicks.length > 0;
 
   // ─── UI ───────────────────────────────────────────────────────────────────
 
@@ -353,62 +324,67 @@ export default function TerrainLab() {
           <p className="text-sm text-gray-400">
             {!terrainEnabled
               ? "Enabling terrain…"
+              : busy
+              ? "Sampling elevation…"
               : isDrawing
               ? mode === "point"
-                ? "Click to sample elevation"
-                : "Click to add profile points (2+ needed)"
-              : "Select a mode and start drawing"}
+                ? "Click the globe to sample elevation"
+                : `Click to add profile points (${clicks.length} so far)`
+              : "Choose a mode and press Start"}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {/* Mode selector */}
           <div className="flex gap-1 rounded-lg border border-gray-700 bg-gray-900 p-1">
-            <button
-              onClick={() => { setMode("point"); setIsDrawing(false); setDrawPoints([]); }}
-              disabled={!terrainEnabled}
-              className={`rounded px-3 py-2 text-sm font-medium transition disabled:opacity-40 ${
-                mode === "point"
-                  ? "bg-[#00c4a1] text-white"
-                  : "text-gray-400 hover:text-white"
-              }`}
-            >
-              Sample Point
-            </button>
-            <button
-              onClick={() => { setMode("profile"); setIsDrawing(false); setDrawPoints([]); }}
-              disabled={!terrainEnabled}
-              className={`rounded px-3 py-2 text-sm font-medium transition disabled:opacity-40 ${
-                mode === "profile"
-                  ? "bg-[#00c4a1] text-white"
-                  : "text-gray-400 hover:text-white"
-              }`}
-            >
-              Elevation Profile
-            </button>
+            {(["point", "profile"] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => switchMode(m)}
+                disabled={!terrainEnabled}
+                className={`rounded px-3 py-2 text-sm font-medium transition disabled:opacity-40 ${
+                  mode === m ? "bg-[#00c4a1] text-white" : "text-gray-400 hover:text-white"
+                }`}
+              >
+                {m === "point" ? "Sample Point" : "Elevation Profile"}
+              </button>
+            ))}
           </div>
 
-          {/* Start/Stop drawing */}
-          <button
-            onClick={() => {
-              if (isDrawing && mode === "profile") {
-                sampleProfile(drawPoints);
-              } else {
-                setIsDrawing(!isDrawing);
-                setDrawPoints([]);
-              }
-            }}
-            disabled={!terrainEnabled}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-              isDrawing
-                ? "bg-red-600 text-white hover:bg-red-700"
-                : "bg-[#00c4a1] text-white hover:bg-[#00b394]"
-            }`}
-          >
-            {isDrawing ? (mode === "profile" ? "Finish Profile" : "Stop") : "Start"}
-          </button>
+          {!isDrawing ? (
+            <button
+              onClick={() => {
+                setClicks([]);
+                setError(null);
+                setIsDrawing(true);
+              }}
+              disabled={!terrainEnabled || busy}
+              className="rounded-lg bg-[#00c4a1] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#00b394] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Start
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                setIsDrawing(false);
+                setClicks([]);
+              }}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700"
+            >
+              Stop
+            </button>
+          )}
 
-          {(drawPoints.length > 0 || profiles.length > 0) && (
+          {isDrawing && mode === "profile" && (
+            <button
+              onClick={finishProfile}
+              disabled={clicks.length < 2 || busy}
+              className="rounded-lg bg-[#f59e0b] px-4 py-2 text-sm font-medium text-gray-900 transition hover:bg-[#d98e0a] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Finish profile
+            </button>
+          )}
+
+          {hasResults && (
             <button
               onClick={clearAll}
               className="rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 transition hover:bg-gray-800"
@@ -432,121 +408,100 @@ export default function TerrainLab() {
       <div className="relative min-h-0 flex-1">
         <div ref={containerRef} className="h-full w-full" />
 
-        {/* Side panel */}
         <div className="absolute right-5 top-5 flex max-h-[88%] w-80 flex-col gap-3 overflow-y-auto">
-          
-          {/* Current elevation (hover) */}
-          {isDrawing && hoveredElevation !== null && (
+          {isDrawing && hover !== null && (
             <div className="rounded-xl border border-gray-700 bg-gray-900/95 px-4 py-3 text-sm shadow-xl">
-              <div className="text-xs text-gray-400">Elevation at cursor</div>
-              <div className="mt-1 text-2xl font-bold text-[#00c4a1]">
-                {hoveredElevation.toFixed(0)} m
-              </div>
+              <div className="text-xs text-gray-400">Terrain height at cursor</div>
+              <div className="mt-1 text-2xl font-bold text-[#00c4a1]">{hover.toFixed(0)} m</div>
             </div>
           )}
 
-          {/* Draw points */}
-          {drawPoints.length > 0 && (
+          {pointResults.length > 0 && (
             <div className="rounded-xl border border-gray-700 bg-gray-900/95 p-4 text-sm shadow-xl">
-              <div className="mb-2 font-semibold text-white">
-                Points ({drawPoints.length})
-              </div>
-              <div className="space-y-1 text-xs text-gray-400">
-                {drawPoints.map((pt, i) => (
-                  <div key={i}>
-                    {i + 1}. {pt[0].toFixed(4)}°, {pt[1].toFixed(4)}°
+              <h2 className="mb-3 font-semibold text-white">Sampled points ({pointResults.length})</h2>
+              <div className="space-y-2">
+                {pointResults.map((p, i) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-lg border border-gray-700 bg-gray-800/60 px-3 py-2"
+                  >
+                    <div className="text-xs text-gray-300">
+                      <div className="font-medium text-white">
+                        {p.elevation.toFixed(1)} m
+                      </div>
+                      <div className="text-gray-500">
+                        {p.lat.toFixed(5)}°, {p.lon.toFixed(5)}°
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => zoomTo([p])}
+                        className="text-[11px] text-[#00c4a1] hover:underline"
+                      >
+                        Zoom
+                      </button>
+                      <button
+                        onClick={() => removePoint(p.id)}
+                        className="text-[11px] text-gray-500 hover:text-red-400"
+                      >
+                        ✕
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Profiles */}
           {profiles.length > 0 && (
             <div className="rounded-xl border border-gray-700 bg-gray-900/95 p-4 text-sm shadow-xl">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="font-semibold text-white">Profiles ({profiles.length})</h2>
-                <button
-                  onClick={() => setProfiles([])}
-                  className="text-xs text-gray-500 hover:text-red-400"
-                >
-                  Clear
-                </button>
-              </div>
+              <h2 className="mb-3 font-semibold text-white">Profiles ({profiles.length})</h2>
               <div className="space-y-3">
-                {profiles.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-lg border border-gray-700 bg-gray-800/60 p-3"
-                  >
-                    <div className="text-sm font-medium text-white">{p.label}</div>
+                {profiles.map((p, i) => (
+                  <div key={p.id} className="rounded-lg border border-gray-700 bg-gray-800/60 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium text-white">Profile {i + 1}</span>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => zoomTo(p.points)}
+                          className="text-[11px] text-[#00c4a1] hover:underline"
+                        >
+                          Zoom
+                        </button>
+                        <button
+                          onClick={() => removeProfile(p.id)}
+                          className="text-[11px] text-gray-500 hover:text-red-400"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
                     <div className="mt-2 space-y-1 text-xs text-gray-400">
                       <div>
-                        Distance: <span className="text-[#00c4a1]">{p.distance.toFixed(2)} km</span>
+                        Distance: <span className="text-[#00c4a1]">{p.distanceKm.toFixed(2)} km</span>
                       </div>
                       <div>
                         Elevation:{" "}
                         <span className="text-[#00c4a1]">
-                          {p.minElev.toFixed(0)}m – {p.maxElev.toFixed(0)}m
+                          {p.minElev.toFixed(0)} m – {p.maxElev.toFixed(0)} m
                         </span>
                       </div>
                       <div>
-                        Max Slope:{" "}
-                        <span className="text-[#f59e0b]">{p.maxSlope.toFixed(1)}°</span>
+                        Max slope: <span className="text-[#f59e0b]">{p.maxSlopeDeg.toFixed(1)}°</span>
                       </div>
                     </div>
-                    <button
-                      onClick={() => {
-                        // Zoom to profile
-                        const viewer = viewerRef.current;
-                        const Cesium = cesiumRef.current;
-                        if (viewer && Cesium) {
-                          const positions = p.points.map((pt) =>
-                            Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat)
-                          );
-                          const bs = Cesium.BoundingSphere.fromPoints(positions);
-                          viewer.camera.flyToBoundingSphere(bs, { duration: 0.8 });
-                        }
-                      }}
-                      className="mt-2 w-full rounded bg-[#00c4a1]/20 py-1 text-xs text-[#00c4a1] hover:bg-[#00c4a1]/30"
-                    >
-                      Zoom to profile
-                    </button>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Error */}
           {error && (
             <div className="rounded-xl border border-red-500/50 bg-red-950/30 px-4 py-3 text-xs text-red-400 shadow-xl">
               {error}
             </div>
           )}
         </div>
-
-        {/* Legend */}
-        {profiles.length > 0 && (
-          <div className="absolute bottom-5 left-5 flex items-center gap-6 rounded-lg border border-gray-700 bg-gray-900/90 px-4 py-2 text-xs text-gray-500">
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ACCENT }} />
-              Sample point
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: PROFILE_COLOR }} />
-              Profile line
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-green-500" />
-              Start
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-red-500" />
-              End
-            </span>
-          </div>
-        )}
       </div>
     </div>
   );

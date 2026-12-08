@@ -85,6 +85,9 @@ export function useCesiumViewer(
     let localViewer: import("cesium").Viewer | undefined;
 
     const initialize = async () => {
+      if (typeof window !== "undefined") {
+        window.CESIUM_BASE_URL = "/cesium/";
+      }
       const Cesium = await import("cesium");
 
       if (cancelled) return; // unmounted before the import resolved — bail out

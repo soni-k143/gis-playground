@@ -20,6 +20,15 @@ export default function Navbar() {
           </Link>
 
           <a
+            href="/workspace"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-md bg-[#00c4a1]/10 px-3 py-1.5 font-semibold text-[#008d73] transition-colors hover:bg-[#00c4a1] hover:text-white"
+          >
+            See All ↗
+          </a>
+
+          <a
             href="#about"
             className="transition-colors hover:text-[#00c4a1]"
           >

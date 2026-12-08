@@ -69,12 +69,22 @@ export default function Home() {
               your browser using modern web technologies.
             </p>
 
-            <a
-              href="#tools"
-              className="mt-8 inline-flex rounded-lg bg-[#00c4a1] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#00ae91]"
-            >
-              Start Exploring
-            </a>
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <a
+                href="#tools"
+                className="inline-flex rounded-lg bg-[#00c4a1] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#00ae91]"
+              >
+                Start Exploring
+              </a>
+              <a
+                href="/workspace"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg border border-gray-900 bg-gray-950 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-gray-800"
+              >
+                See All Tools (Full Workspace) ↗
+              </a>
+            </div>
           </div>
         </section>
 
@@ -104,19 +114,30 @@ export default function Home() {
 
         {/* Tools */}
         <section id="tools" className="mx-auto max-w-7xl px-6 py-20">
-          <div className="mb-10">
-            <p className="text-sm font-semibold uppercase tracking-wider text-[#00c4a1]">
-              Explore
-            </p>
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-wider text-[#00c4a1]">
+                Explore
+              </p>
 
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-gray-900">
-              GIS Tools
-            </h2>
+              <h2 className="mt-2 text-3xl font-bold tracking-tight text-gray-900">
+                GIS Tools
+              </h2>
 
-            <p className="mt-3 max-w-2xl text-gray-500">
-              Interactive experiments covering geometry, analysis,
-              GeoJSON, terrain, and 3D geospatial visualization.
-            </p>
+              <p className="mt-3 max-w-2xl text-gray-500">
+                Interactive experiments covering geometry, analysis,
+                GeoJSON, terrain, and 3D geospatial visualization.
+              </p>
+            </div>
+
+            <a
+              href="/workspace"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#00c4a1] bg-[#00c4a1]/10 px-5 py-2.5 text-sm font-semibold text-[#008d73] transition-colors hover:bg-[#00c4a1] hover:text-white"
+            >
+              See All Options ↗
+            </a>
           </div>
 
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
