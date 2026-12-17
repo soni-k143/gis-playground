@@ -9,6 +9,7 @@ import {
   type SavedMilitaryOverlay,
   type SavedMilitarySymbol,
 } from "@/src/store/useWorkspaceStore";
+import { createClampedLabel } from "@/src/lib/workspace/cesiumHelpers";
 import {
   AFFILIATION_META,
   getMilitarySymbolDataUrl,
@@ -25,6 +26,7 @@ export default function MilitarySymbolsPanel() {
     useWorkspace();
 
   const setActiveInteraction = useWorkspaceStore((s) => s.setActiveInteraction);
+  const setStatusText = useWorkspaceStore((s) => s.setStatusText);
   const addLayer = useWorkspaceStore((s) => s.addLayer);
   const removeLayer = useWorkspaceStore((s) => s.removeLayer);
 
@@ -45,7 +47,38 @@ export default function MilitarySymbolsPanel() {
   });
   const [plotting, setPlotting] = useState(false);
 
+  // Refs read inside active click callback so changing affiliation/unit/prefix takes effect
+  // immediately while plotting without restarting or causing effect loops
+  const affiliationRef = useRef<SymbolAffiliation>(affiliation);
+  const unitTypeRef = useRef<SymbolUnitType>(unitType);
+  const labelPrefixRef = useRef<string>(labelPrefix);
+  const plottingRef = useRef<boolean>(false);
   const counterRef = useRef(0);
+
+  const handleAffiliationChange = (next: SymbolAffiliation) => {
+    affiliationRef.current = next;
+    setAffiliation(next);
+    if (plottingRef.current) {
+      setStatusText(
+        `Military Symbol (${AFFILIATION_META[next].label} · ${UNIT_TYPE_LABELS[unitTypeRef.current]}): Click globe to plot (Right-click to stop)`
+      );
+    }
+  };
+
+  const handleUnitTypeChange = (next: SymbolUnitType) => {
+    unitTypeRef.current = next;
+    setUnitType(next);
+    if (plottingRef.current) {
+      setStatusText(
+        `Military Symbol (${AFFILIATION_META[affiliationRef.current].label} · ${UNIT_TYPE_LABELS[next]}): Click globe to plot (Right-click to stop)`
+      );
+    }
+  };
+
+  const handlePrefixChange = (next: string) => {
+    labelPrefixRef.current = next;
+    setLabelPrefix(next);
+  };
 
   const persistOverlays = (next: SavedMilitaryOverlay[]) => {
     setSavedOverlays(next);
@@ -70,15 +103,10 @@ export default function MilitarySymbolsPanel() {
         width: 36,
         height: 36,
         verticalOrigin: Cesium.VerticalOrigin.CENTER,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
-      label: {
-        text: sym.name,
-        font: "bold 11px sans-serif",
-        fillColor: Cesium.Color.WHITE,
-        showBackground: true,
-        backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
-        pixelOffset: new Cesium.Cartesian2(0, 24),
-      },
+      label: createClampedLabel(Cesium, sym.name, 26),
     });
     registerEntities(FEATURE_KEY, [sym.id]);
     viewer.scene.requestRender();
@@ -101,17 +129,18 @@ export default function MilitarySymbolsPanel() {
   };
 
   const startPlotSymbols = () => {
+    plottingRef.current = true;
     setPlotting(true);
     setActiveInteraction({
       toolId: "military-symbols",
-      hint: `Military Symbol (${AFFILIATION_META[affiliation].label} · ${UNIT_TYPE_LABELS[unitType]}): Click globe to plot (Right-click to stop)`,
+      hint: `Military Symbol (${AFFILIATION_META[affiliationRef.current].label} · ${UNIT_TYPE_LABELS[unitTypeRef.current]}): Click globe to plot (Right-click to stop)`,
       onLeftClick: (pt) => {
         counterRef.current += 1;
         const sym: SavedMilitarySymbol = {
           id: `mil-${Date.now()}-${counterRef.current}`,
-          name: `${labelPrefix || "UNIT"}-${counterRef.current}`,
-          affiliation,
-          unitType,
+          name: `${labelPrefixRef.current || "UNIT"}-${counterRef.current}`,
+          affiliation: affiliationRef.current,
+          unitType: unitTypeRef.current,
           lon: pt.lon,
           lat: pt.lat,
         };
@@ -123,10 +152,17 @@ export default function MilitarySymbolsPanel() {
         });
       },
       onRightClick: () => {
+        plottingRef.current = false;
         setPlotting(false);
         setActiveInteraction(null);
       },
     });
+  };
+
+  const stopPlotSymbols = () => {
+    plottingRef.current = false;
+    setPlotting(false);
+    setActiveInteraction(null);
   };
 
   const updateSymbol = (id: string, patch: Partial<SavedMilitarySymbol>) => {
@@ -141,6 +177,8 @@ export default function MilitarySymbolsPanel() {
   };
 
   const moveSymbolOnMap = (id: string) => {
+    plottingRef.current = false;
+    setPlotting(false);
     setActiveInteraction({
       toolId: "military-symbols",
       hint: "Click new position on globe to move selected symbol",
@@ -189,8 +227,7 @@ export default function MilitarySymbolsPanel() {
   };
 
   const handleReset = () => {
-    setActiveInteraction(null);
-    setPlotting(false);
+    stopPlotSymbols();
     clearFeatureEntities(FEATURE_KEY);
     removeLayer(FEATURE_KEY);
     setSymbols([]);
@@ -209,14 +246,14 @@ export default function MilitarySymbolsPanel() {
       {/* Affiliation & Unit Type */}
       <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
         <span className="block text-[10px] font-bold uppercase text-slate-500">
-          Affiliation
+          Affiliation (switches live while plotting)
         </span>
         <div className="grid grid-cols-2 gap-1.5">
           {(Object.keys(AFFILIATION_META) as SymbolAffiliation[]).map((aff) => (
             <button
               key={aff}
               type="button"
-              onClick={() => setAffiliation(aff)}
+              onClick={() => handleAffiliationChange(aff)}
               className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left font-semibold transition ${
                 affiliation === aff
                   ? "border-slate-900 bg-slate-900 text-white"
@@ -237,7 +274,7 @@ export default function MilitarySymbolsPanel() {
             <span className="text-[10px] font-bold uppercase text-slate-500">Unit Type</span>
             <select
               value={unitType}
-              onChange={(e) => setUnitType(e.target.value as SymbolUnitType)}
+              onChange={(e) => handleUnitTypeChange(e.target.value as SymbolUnitType)}
               className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-800"
             >
               {(Object.keys(UNIT_TYPE_LABELS) as SymbolUnitType[]).map((u) => (
@@ -252,7 +289,7 @@ export default function MilitarySymbolsPanel() {
             <input
               type="text"
               value={labelPrefix}
-              onChange={(e) => setLabelPrefix(e.target.value)}
+              onChange={(e) => handlePrefixChange(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-800"
             />
           </label>
@@ -260,14 +297,7 @@ export default function MilitarySymbolsPanel() {
 
         <button
           type="button"
-          onClick={() => {
-            if (plotting) {
-              setPlotting(false);
-              setActiveInteraction(null);
-            } else {
-              startPlotSymbols();
-            }
-          }}
+          onClick={() => (plotting ? stopPlotSymbols() : startPlotSymbols())}
           className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2 font-bold text-white transition ${
             plotting ? "bg-amber-600 hover:bg-amber-700" : "bg-rose-600 hover:bg-rose-700"
           }`}
@@ -285,10 +315,10 @@ export default function MilitarySymbolsPanel() {
         {symbols.map((s) => (
           <div
             key={s.id}
-            className="rounded-xl border border-slate-200 bg-white p-2 space-y-2"
+            className="space-y-2 rounded-xl border border-slate-200 bg-white p-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex min-w-0 items-center gap-2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={getMilitarySymbolDataUrl(s.affiliation, s.unitType)}

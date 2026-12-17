@@ -88,7 +88,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const color = Cesium.Color.BLACK.withAlpha(0.45);
     const majorColor = Cesium.Color.BLACK.withAlpha(0.75);
 
-    // Meridians every 30 deg, equator/prime meridian thicker
+    // Meridians every 30 deg, prime meridian thicker
     for (let lon = -180; lon < 180; lon += 30) {
       const positions: CesiumType.Cartesian3[] = [];
       for (let lat = -80; lat <= 80; lat += 5) {
@@ -102,27 +102,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           positions,
           width: lon === 0 ? 3 : 1,
           material: lon === 0 ? majorColor : color,
+          arcType: Cesium.ArcType.RHUMB,
         },
         show: useWorkspaceStore.getState().gridVisible,
       });
     }
 
-    // Parallels every 30 deg
+    // Parallels every 30 deg — split west/east halves so polylines never cross ±180° antimeridian in 2D
     for (let lat = -60; lat <= 60; lat += 30) {
-      const positions: CesiumType.Cartesian3[] = [];
-      for (let lon = -180; lon <= 180; lon += 5) {
-        positions.push(Cesium.Cartesian3.fromDegrees(lon, lat));
-      }
-      const id = `graticule-lat-${lat}`;
-      ids.push(id);
-      viewer.entities.add({
-        id,
-        polyline: {
-          positions,
-          width: lat === 0 ? 3 : 1,
-          material: lat === 0 ? majorColor : color,
-        },
-        show: useWorkspaceStore.getState().gridVisible,
+      const halves: [number, number][] = [
+        [-179.9, 0],
+        [0, 179.9],
+      ];
+      halves.forEach(([startLon, endLon], halfIdx) => {
+        const positions: CesiumType.Cartesian3[] = [];
+        for (let lon = startLon; lon <= endLon; lon += 10) {
+          positions.push(Cesium.Cartesian3.fromDegrees(lon, lat));
+        }
+        if (positions[positions.length - 1] && endLon % 10 !== 0) {
+          positions.push(Cesium.Cartesian3.fromDegrees(endLon, lat));
+        }
+        const id = `graticule-lat-${lat}-${halfIdx}`;
+        ids.push(id);
+        viewer.entities.add({
+          id,
+          polyline: {
+            positions,
+            width: lat === 0 ? 3 : 1,
+            material: lat === 0 ? majorColor : color,
+            arcType: Cesium.ArcType.RHUMB,
+          },
+          show: useWorkspaceStore.getState().gridVisible,
+        });
       });
     }
 
@@ -173,7 +184,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const Cesium = cesiumRef.current;
     if (!ready || !viewer || !Cesium) return;
 
+    // Fire camera.changed smoothly even on small zoom/pan increments (default is 0.5)
+    viewer.camera.percentageChanged = 0.01;
+
     const recordState = () => {
+      if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
       const store = useWorkspaceStore.getState();
       const extent = captureCameraExtent(viewer, Cesium);
       if (extent) {
@@ -195,6 +210,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     recordState();
     const removeMoveEnd = viewer.camera.moveEnd.addEventListener(recordState);
     const removeChanged = viewer.camera.changed.addEventListener(() => {
+      if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
       const extent = captureCameraExtent(viewer, Cesium);
       if (!extent) return;
       useWorkspaceStore.getState().setCameraTelemetry({
@@ -204,10 +220,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         bbox: getViewportBBox(viewer, Cesium),
       });
     });
+    const removeMorphComplete = viewer.scene.morphComplete.addEventListener(() => {
+      recordState();
+      viewer.scene.requestRender();
+    });
 
     return () => {
       removeMoveEnd();
       removeChanged();
+      removeMorphComplete();
     };
   }, [ready, viewerRef, cesiumRef]);
 
@@ -373,14 +394,39 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!viewer || !Cesium) return;
-    const current = useWorkspaceStore.getState().sceneMode;
+    if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
+
+    const store = useWorkspaceStore.getState();
+    const current = store.sceneMode;
     const next = current === "3D" ? "2D" : "3D";
-    if (next === "2D") {
-      viewer.scene.morphTo2D(0.8);
-    } else {
-      viewer.scene.morphTo3D(0.8);
+
+    // Clear active interactions, camera locks, and 3D-only terrain shaders before morphing
+    if (store.activeInteraction) {
+      store.setActiveInteraction(null);
     }
-    useWorkspaceStore.getState().setSceneMode(next);
+    if (store.perspectiveLocked || store.perspectivePlaying) {
+      store.setPerspectiveState({ locked: false, playing: false, pivot: null });
+    }
+    viewer.camera.cancelFlight();
+    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+
+    if (next === "2D") {
+      viewer.scene.globe.material = undefined;
+      const sceneAny = viewer.scene as unknown as { verticalExaggeration?: number };
+      if ("verticalExaggeration" in sceneAny) {
+        sceneAny.verticalExaggeration = 1;
+      }
+      // Instant morph (0s) avoids mid-morph SceneMode.MORPHING camera/projection exceptions
+      viewer.scene.morphTo2D(0);
+    } else {
+      viewer.scene.morphTo3D(0);
+      const sceneAny = viewer.scene as unknown as { verticalExaggeration?: number };
+      if ("verticalExaggeration" in sceneAny) {
+        sceneAny.verticalExaggeration = store.exaggeration;
+      }
+    }
+
+    store.setSceneMode(next);
     viewer.scene.requestRender();
   }, [viewerRef, cesiumRef]);
 

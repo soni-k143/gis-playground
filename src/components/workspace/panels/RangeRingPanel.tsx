@@ -6,6 +6,10 @@ import { Disc, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
+import {
+  createClampedLabel,
+  createPinBillboard,
+} from "@/src/lib/workspace/cesiumHelpers";
 
 const FEATURE_KEY = "range-ring";
 
@@ -33,7 +37,7 @@ export default function RangeRingPanel() {
         viewer.entities.add({
           id: "rangering-center",
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: { pixelSize: 11, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+          billboard: createPinBillboard(Cesium, "#06b6d4"),
         });
         registerEntities(FEATURE_KEY, ["rangering-center"]);
         viewer.scene.requestRender();
@@ -53,7 +57,7 @@ export default function RangeRingPanel() {
     viewer.entities.add({
       id: "rangering-center",
       position: Cesium.Cartesian3.fromDegrees(center[0], center[1]),
-      point: { pixelSize: 11, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+      billboard: createPinBillboard(Cesium, "#06b6d4"),
     });
 
     const ringColor = Cesium.Color.fromCssColorString("#22d3ee");
@@ -77,13 +81,11 @@ export default function RangeRingPanel() {
           clampToGround: true,
         },
         position: Cesium.Cartesian3.fromDegrees(labelPos[0], labelPos[1]),
-        label: {
-          text: `${r.toFixed(1).replace(/\.0$/, "")} km`,
-          font: "11px sans-serif",
-          fillColor: Cesium.Color.CYAN,
-          showBackground: true,
-          backgroundColor: Cesium.Color.BLACK.withAlpha(0.65),
-        },
+        label: createClampedLabel(
+          Cesium,
+          `${r.toFixed(1).replace(/\.0$/, "")} km`,
+          -14
+        ),
       });
     }
 
@@ -107,13 +109,7 @@ export default function RangeRingPanel() {
           clampToGround: true,
         },
         position: Cesium.Cartesian3.fromDegrees(edge[0], edge[1]),
-        label: {
-          text: `${az}°`,
-          font: "10px sans-serif",
-          fillColor: Cesium.Color.WHITE,
-          showBackground: true,
-          backgroundColor: Cesium.Color.BLACK.withAlpha(0.6),
-        },
+        label: createClampedLabel(Cesium, `${az}°`, -12),
       });
     }
 

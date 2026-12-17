@@ -6,7 +6,11 @@ import { Crosshair, Target, User } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import { evaluateLineOfSight } from "@/src/lib/workspace/visibilityMath";
 
 interface LosTargetResult {
@@ -21,7 +25,15 @@ interface LosTargetResult {
 const FEATURE_KEY = "p2p-los";
 
 export default function P2PLosPanel() {
-  const { viewerRef, cesiumRef, registerEntities, clearFeatureEntities } = useWorkspace();
+  const {
+    viewerRef,
+    cesiumRef,
+    registerEntities,
+    clearFeatureEntities,
+    toggleTerrain,
+  } = useWorkspace();
+  const terrainEnabled = useWorkspaceStore((s) => s.terrainEnabled);
+  const terrainLoading = useWorkspaceStore((s) => s.terrainLoading);
   const setActiveInteraction = useWorkspaceStore((s) => s.setActiveInteraction);
   const addLayer = useWorkspaceStore((s) => s.addLayer);
   const removeLayer = useWorkspaceStore((s) => s.removeLayer);
@@ -33,19 +45,21 @@ export default function P2PLosPanel() {
   const [activeMode, setActiveMode] = useState<"observer" | "target" | null>(null);
 
   const currentObserverRef = useRef<{ lon: number; lat: number; idx: number } | null>(null);
+  const obsHeightRef = useRef(obsHeightM);
+  const targetHeightRef = useRef(targetHeightM);
   const counterRef = useRef(0);
 
   const startPlotTarget = (obsLon: number, obsLat: number, obsIdx: number) => {
     setActiveMode("target");
     setActiveInteraction({
       toolId: "p2p-los",
-      hint: `LOS Observer #${obsIdx}: Click globe to plot Target points (click Observer button to start a new observer)`,
+      hint: `LOS Observer #${obsIdx}: Click globe to plot Target points (click Observer button for a new observer)`,
       onLeftClick: async (pt) => {
         const viewer = viewerRef.current;
         const Cesium = cesiumRef.current;
         if (!viewer || !Cesium) return;
 
-        const STEPS = 32;
+        const STEPS = 48;
         const line = turf.lineString([
           [obsLon, obsLat],
           [pt.lon, pt.lat],
@@ -64,62 +78,107 @@ export default function P2PLosPanel() {
           terrainM: elevs[i] ?? 0,
         }));
 
-        const los = evaluateLineOfSight(samples, obsHeightM, targetHeightM);
+        const oH = obsHeightRef.current;
+        const tH = targetHeightRef.current;
+        const los = evaluateLineOfSight(samples, oH, tH);
         counterRef.current += 1;
         const n = counterRef.current;
-        const tgtId = `los-tgt-${n}`;
-        const rayId = `los-ray-${n}`;
-        const obsBlockId = `los-blk-${n}`;
-        const createdIds = [tgtId, rayId];
 
-        const color = los.visible ? Cesium.Color.LIME : Cesium.Color.RED;
+        const obsPos = Cesium.Cartesian3.fromDegrees(
+          obsLon,
+          obsLat,
+          (samples[0]?.terrainM ?? 0) + oH
+        );
+        const tgtPos = Cesium.Cartesian3.fromDegrees(
+          pt.lon,
+          pt.lat,
+          (samples[samples.length - 1]?.terrainM ?? 0) + tH
+        );
+
+        const tgtId = `los-tgt-${n}`;
+        const createdIds = [tgtId];
 
         viewer.entities.add({
           id: tgtId,
-          position: Cesium.Cartesian3.fromDegrees(
-            pt.lon,
-            pt.lat,
-            (samples[samples.length - 1]?.terrainM ?? 0) + targetHeightM
+          position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
+          billboard: createPinBillboard(
+            Cesium,
+            los.visible ? "#22c55e" : "#ef4444",
+            `T${n}`,
+            0.9
           ),
-          point: {
-            pixelSize: 10,
-            color,
-            outlineColor: Cesium.Color.BLACK,
-            outlineWidth: 2,
-          },
-          label: {
-            text: `T${n} (${los.visible ? "VIS" : "OBS"})`,
-            font: "11px sans-serif",
-            pixelOffset: new Cesium.Cartesian2(0, -14),
-          },
+          label: createClampedLabel(
+            Cesium,
+            `T${n} (${los.visible ? "VIS" : "BLK"})`,
+            -40
+          ),
         });
 
-        viewer.entities.add({
-          id: rayId,
-          polyline: {
-            positions: [
-              Cesium.Cartesian3.fromDegrees(obsLon, obsLat, (samples[0]?.terrainM ?? 0) + obsHeightM),
-              Cesium.Cartesian3.fromDegrees(
-                pt.lon,
-                pt.lat,
-                (samples[samples.length - 1]?.terrainM ?? 0) + targetHeightM
-              ),
-            ],
-            width: 3,
-            material: color,
-          },
-        });
+        if (los.visible || !los.obstructionPoint) {
+          // Fully visible ray in GREEN (always visible even when terrain depth-testing is active)
+          const rayId = `los-ray-vis-${n}`;
+          createdIds.push(rayId);
+          viewer.entities.add({
+            id: rayId,
+            polyline: {
+              positions: [obsPos, tgtPos],
+              width: 4,
+              arcType: Cesium.ArcType.NONE,
+              material: Cesium.Color.LIME,
+              depthFailMaterial: Cesium.Color.LIME.withAlpha(0.85),
+            },
+          });
+        } else {
+          // Split ray: Observer -> Obstruction in GREEN, Obstruction -> Target in RED
+          const blk = los.obstructionPoint;
+          const blkFrac = blk.distanceM / Math.max(los.totalDistanceM, 1);
+          const obsAlt = (samples[0]?.terrainM ?? 0) + oH;
+          const tgtAlt = (samples[samples.length - 1]?.terrainM ?? 0) + tH;
+          const rayAltAtBlk = obsAlt + (tgtAlt - obsAlt) * blkFrac;
+          const blkRayPos = Cesium.Cartesian3.fromDegrees(
+            blk.lon,
+            blk.lat,
+            Math.max(blk.elevationM, rayAltAtBlk)
+          );
 
-        if (los.obstructionPoint) {
-          createdIds.push(obsBlockId);
+          const visRayId = `los-ray-vis-${n}`;
+          const blkRayId = `los-ray-blk-${n}`;
+          const obsBlockId = `los-blk-pt-${n}`;
+          createdIds.push(visRayId, blkRayId, obsBlockId);
+
+          viewer.entities.add({
+            id: visRayId,
+            polyline: {
+              positions: [obsPos, blkRayPos],
+              width: 4,
+              arcType: Cesium.ArcType.NONE,
+              material: Cesium.Color.LIME,
+              depthFailMaterial: Cesium.Color.LIME.withAlpha(0.85),
+            },
+          });
+
+          viewer.entities.add({
+            id: blkRayId,
+            polyline: {
+              positions: [blkRayPos, tgtPos],
+              width: 4,
+              arcType: Cesium.ArcType.NONE,
+              material: Cesium.Color.RED,
+              depthFailMaterial: Cesium.Color.RED.withAlpha(0.9),
+            },
+          });
+
           viewer.entities.add({
             id: obsBlockId,
-            position: Cesium.Cartesian3.fromDegrees(
-              los.obstructionPoint.lon,
-              los.obstructionPoint.lat,
-              los.obstructionPoint.elevationM
-            ),
-            point: { pixelSize: 8, color: Cesium.Color.YELLOW },
+            position: Cesium.Cartesian3.fromDegrees(blk.lon, blk.lat),
+            point: {
+              pixelSize: 9,
+              color: Cesium.Color.YELLOW,
+              outlineColor: Cesium.Color.BLACK,
+              outlineWidth: 2,
+              heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
           });
         }
 
@@ -164,26 +223,16 @@ export default function P2PLosPanel() {
         const Cesium = cesiumRef.current;
         if (!viewer || !Cesium) return;
 
-        const nextIdx = observerCount + 1;
+        const nextIdx = (currentObserverRef.current?.idx ?? 0) + 1;
         setObserverCount(nextIdx);
         currentObserverRef.current = { lon: pt.lon, lat: pt.lat, idx: nextIdx };
 
-        const [elev] = await sampleTerrainSafe(viewer, Cesium, [[pt.lon, pt.lat]]);
         const obsId = `los-observer-${nextIdx}`;
         viewer.entities.add({
           id: obsId,
-          position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat, (elev ?? 0) + obsHeightM),
-          point: {
-            pixelSize: 13,
-            color: Cesium.Color.CYAN,
-            outlineColor: Cesium.Color.BLACK,
-            outlineWidth: 2,
-          },
-          label: {
-            text: `OBS #${nextIdx}`,
-            font: "bold 11px sans-serif",
-            pixelOffset: new Cesium.Cartesian2(0, -16),
-          },
+          position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
+          billboard: createPinBillboard(Cesium, "#06b6d4", `O${nextIdx}`, 1),
+          label: createClampedLabel(Cesium, `OBS #${nextIdx}`),
         });
         registerEntities(FEATURE_KEY, [obsId]);
         viewer.scene.requestRender();
@@ -211,11 +260,27 @@ export default function P2PLosPanel() {
   return (
     <FeatureCardShell
       title="POINT-TO-POINT LOS"
-      subtitle="Plot observer & multiple targets; click Observer anytime to plot new"
+      subtitle="Green = visible ray, Red = blocked behind terrain"
       icon={<Crosshair className="h-4 w-4" />}
       onReset={handleReset}
       resetLabel="Reset LOS"
     >
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+        <span className="font-semibold text-slate-700">World Terrain</span>
+        <button
+          type="button"
+          disabled={terrainLoading}
+          onClick={toggleTerrain}
+          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+            terrainEnabled
+              ? "bg-emerald-600 text-white hover:bg-emerald-700"
+              : "bg-amber-600 text-white hover:bg-amber-700"
+          }`}
+        >
+          {terrainLoading ? "Loading..." : terrainEnabled ? "Disable" : "Enable"}
+        </button>
+      </div>
+
       <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
         <label className="space-y-1">
           <span className="text-[10px] font-bold uppercase text-slate-500">Observer Ht (m)</span>
@@ -224,7 +289,11 @@ export default function P2PLosPanel() {
             min={0}
             max={500}
             value={obsHeightM}
-            onChange={(e) => setObsHeightM(Math.max(0, Number(e.target.value)))}
+            onChange={(e) => {
+              const v = Math.max(0, Number(e.target.value));
+              obsHeightRef.current = v;
+              setObsHeightM(v);
+            }}
             className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-bold"
           />
         </label>
@@ -235,7 +304,11 @@ export default function P2PLosPanel() {
             min={0}
             max={500}
             value={targetHeightM}
-            onChange={(e) => setTargetHeightM(Math.max(0, Number(e.target.value)))}
+            onChange={(e) => {
+              const v = Math.max(0, Number(e.target.value));
+              targetHeightRef.current = v;
+              setTargetHeightM(v);
+            }}
             className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-bold"
           />
         </label>
@@ -277,8 +350,17 @@ export default function P2PLosPanel() {
         </button>
       </div>
 
+      <div className="flex items-center gap-3 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700">
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2.5 w-4 rounded-xs bg-lime-500" /> Visible Segment
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2.5 w-4 rounded-xs bg-red-500" /> Blocked Segment
+        </span>
+      </div>
+
       {results.length > 0 && (
-        <div className="space-y-1.5 max-h-44 overflow-y-auto">
+        <div className="max-h-44 space-y-1.5 overflow-y-auto">
           {results.map((r) => (
             <div
               key={r.id}

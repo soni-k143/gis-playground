@@ -23,19 +23,22 @@ export default function ExaggerationPanel() {
       onReset={() => setExaggeration(1)}
       resetLabel="Reset (1.0x)"
     >
-      {!terrainEnabled && (
-        <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-          <span>Enable World Terrain to visualize relief.</span>
-          <button
-            type="button"
-            disabled={terrainLoading}
-            onClick={toggleTerrain}
-            className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-50"
-          >
-            {terrainLoading ? "Loading..." : "Enable Terrain"}
-          </button>
-        </div>
-      )}
+      {/* Terrain toggle - always visible */}
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+        <span className="font-semibold text-slate-700">World Terrain</span>
+        <button
+          type="button"
+          disabled={terrainLoading}
+          onClick={toggleTerrain}
+          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+            terrainEnabled 
+              ? "bg-emerald-600 text-white hover:bg-emerald-700" 
+              : "bg-amber-600 text-white hover:bg-amber-700"
+          }`}
+        >
+          {terrainLoading ? "Loading..." : terrainEnabled ? "Disable" : "Enable"}
+        </button>
+      </div>
 
       <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
         <div className="flex items-center justify-between">

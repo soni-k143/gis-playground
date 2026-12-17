@@ -6,7 +6,11 @@ import { Radio, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import { computeFreeSpacePathLossDb } from "@/src/lib/workspace/visibilityMath";
 
 const FEATURE_KEY = "radio-coverage";
@@ -36,7 +40,7 @@ export default function RadioCoveragePanel() {
         viewer.entities.add({
           id: "radio-tx",
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: { pixelSize: 12, color: Cesium.Color.MAGENTA, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+          billboard: createPinBillboard(Cesium, "#d946ef"),
         });
         registerEntities(FEATURE_KEY, ["radio-tx"]);
         viewer.scene.requestRender();
@@ -60,7 +64,7 @@ export default function RadioCoveragePanel() {
       viewer.entities.add({
         id: "radio-tx",
         position: Cesium.Cartesian3.fromDegrees(site[0], site[1]),
-        point: { pixelSize: 12, color: Cesium.Color.MAGENTA, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+        billboard: createPinBillboard(Cesium, "#d946ef"),
       });
 
       const bands = [
@@ -88,13 +92,7 @@ export default function RadioCoveragePanel() {
             outlineColor: Cesium.Color.fromCssColorString(b.color),
           },
           position: Cesium.Cartesian3.fromDegrees(labelCoord[0], labelCoord[1]),
-          label: {
-            text: `${b.label} (${rxDbm.toFixed(0)} dBm)`,
-            font: "10px sans-serif",
-            fillColor: Cesium.Color.WHITE,
-            showBackground: true,
-            backgroundColor: Cesium.Color.BLACK.withAlpha(0.65),
-          },
+          label: createClampedLabel(Cesium, `${b.label} (${rxDbm.toFixed(0)} dBm)`, -12),
         });
       });
 

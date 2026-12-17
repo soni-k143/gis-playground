@@ -6,7 +6,11 @@ import { TrendingUp, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import {
   buildElevationSlopeSummary,
   DEFAULT_K_FACTOR,
@@ -50,8 +54,8 @@ export default function ElevationSlopePanel() {
       viewer.entities.add({
         id,
         position: Cesium.Cartesian3.fromDegrees(s[0], s[1]),
-        point: { pixelSize: 11, color: Cesium.Color.LIME, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
-        label: { text: "Start", font: "11px sans-serif", pixelOffset: new Cesium.Cartesian2(0, -16) },
+        billboard: createPinBillboard(Cesium, "#22c55e", "S"),
+        label: createClampedLabel(Cesium, "Start"),
       });
     }
     if (e) {
@@ -60,8 +64,8 @@ export default function ElevationSlopePanel() {
       viewer.entities.add({
         id,
         position: Cesium.Cartesian3.fromDegrees(e[0], e[1]),
-        point: { pixelSize: 11, color: Cesium.Color.ORANGE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
-        label: { text: "End", font: "11px sans-serif", pixelOffset: new Cesium.Cartesian2(0, -16) },
+        billboard: createPinBillboard(Cesium, "#f97316", "E"),
+        label: createClampedLabel(Cesium, "End"),
       });
     }
     if (s && e) {
@@ -180,19 +184,22 @@ export default function ElevationSlopePanel() {
       onReset={handleReset}
       resetLabel="Reset Profile"
     >
-      {!terrainEnabled && (
-        <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-          <span>World Terrain is off (showing 0 m ellipsoid).</span>
-          <button
-            type="button"
-            disabled={terrainLoading}
-            onClick={toggleTerrain}
-            className="rounded-lg bg-amber-600 px-2 py-1 text-[11px] font-bold text-white"
-          >
-            {terrainLoading ? "Loading..." : "Enable Terrain"}
-          </button>
-        </div>
-      )}
+      {/* Terrain toggle - always visible */}
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+        <span className="font-semibold text-slate-700">World Terrain</span>
+        <button
+          type="button"
+          disabled={terrainLoading}
+          onClick={toggleTerrain}
+          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+            terrainEnabled 
+              ? "bg-emerald-600 text-white hover:bg-emerald-700" 
+              : "bg-amber-600 text-white hover:bg-amber-700"
+          }`}
+        >
+          {terrainLoading ? "Loading..." : terrainEnabled ? "Disable" : "Enable"}
+        </button>
+      </div>
 
       {/* Start & End pickers */}
       <div className="grid grid-cols-2 gap-2">

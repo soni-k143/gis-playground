@@ -46,50 +46,6 @@ import {
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
 import { useWorkspace } from "./WorkspaceContext";
 
-const CATEGORY_ICONS: Record<CategoryId, React.ReactNode> = {
-  layers: <Layers className="h-4 w-4 text-amber-400" />,
-  "map-tools": <Eye className="h-4 w-4 text-cyan-400" />,
-  terrain: <Mountain className="h-4 w-4 text-emerald-400" />,
-  visibility: <Radar className="h-4 w-4 text-cyan-300" />,
-  tactical: <Shield className="h-4 w-4 text-rose-400" />,
-  navigation: <Ruler className="h-4 w-4 text-purple-400" />,
-};
-
-const TOOL_ICONS: Record<ToolId, React.ReactNode> = {
-  "layers-tree": <Layers className="h-5 w-5" />,
-  "draw-selection": <PencilRuler className="h-5 w-5" />,
-  "ruler-measurement": <Ruler className="h-5 w-5" />,
-
-  "scene-mode": <Box className="h-5 w-5" />,
-  "home-india": <Home className="h-5 w-5" />,
-  "perspective-view": <Video className="h-5 w-5" />,
-  "map-snapshot": <Camera className="h-5 w-5" />,
-  exaggeration: <Mountain className="h-5 w-5" />,
-  almanac: <Sun className="h-5 w-5" />,
-  "small-map": <Map className="h-5 w-5" />,
-  magnifier: <Search className="h-5 w-5" />,
-  "prev-view": <Undo2 className="h-5 w-5" />,
-  "next-view": <Redo2 className="h-5 w-5" />,
-
-  "elevation-slope": <TrendingUp className="h-5 w-5" />,
-  "cut-fill": <Combine className="h-5 w-5" />,
-  contour: <Waves className="h-5 w-5" />,
-  ballistic: <Rocket className="h-5 w-5" />,
-
-  "p2p-los": <Crosshair className="h-5 w-5" />,
-  viewshed: <Eye className="h-5 w-5" />,
-  "range-ring": <Disc className="h-5 w-5" />,
-  "radar-coverage": <Radar className="h-5 w-5" />,
-  "radio-coverage": <Radio className="h-5 w-5" />,
-
-  "military-symbols": <Shield className="h-5 w-5" />,
-
-  "shortest-path": <Route className="h-5 w-5" />,
-  routing: <Navigation className="h-5 w-5" />,
-  "place-search": <MapPin className="h-5 w-5" />,
-  "point-location": <LocateFixed className="h-5 w-5" />,
-};
-
 export default function ToolsDock() {
   const { ready, goHomeIndia, toggle2D3D, prevView, nextView } = useWorkspace();
 
@@ -111,6 +67,60 @@ export default function ToolsDock() {
   const magnifierActive = useWorkspaceStore((s) => s.magnifierActive);
   const exaggeration = useWorkspaceStore((s) => s.exaggeration);
   const activeInteraction = useWorkspaceStore((s) => s.activeInteraction);
+  const theme = useWorkspaceStore((s) => s.theme);
+  const themeColor = useWorkspaceStore((s) => s.themeColor);
+
+  const isDark = theme === "dark";
+
+  const CATEGORY_ICONS: Record<CategoryId, React.ReactNode> = {
+    layers: <Layers className="h-4 w-4" style={{ color: themeColor }} />,
+    "map-tools": <Eye className="h-4 w-4" style={{ color: themeColor }} />,
+    terrain: <Mountain className="h-4 w-4" style={{ color: themeColor }} />,
+    visibility: <Radar className="h-4 w-4" style={{ color: themeColor }} />,
+    tactical: <Shield className="h-4 w-4" style={{ color: themeColor }} />,
+    navigation: <Ruler className="h-4 w-4" style={{ color: themeColor }} />,
+  };
+
+  const renderToolIcon = (id: ToolId, active: boolean, disabled: boolean) => {
+    const colorStyle = disabled
+      ? undefined
+      : active
+      ? { color: themeColor }
+      : { color: isDark ? "#e2e8f0" : "#1e293b" };
+
+    const props = { className: "h-5 w-5", style: colorStyle };
+
+    switch (id) {
+      case "layers-tree": return <Layers {...props} />;
+      case "draw-selection": return <PencilRuler {...props} />;
+      case "ruler-measurement": return <Ruler {...props} />;
+      case "scene-mode": return <Box {...props} />;
+      case "home-india": return <Home {...props} />;
+      case "perspective-view": return <Video {...props} />;
+      case "map-snapshot": return <Camera {...props} />;
+      case "exaggeration": return <Mountain {...props} />;
+      case "almanac": return <Sun {...props} />;
+      case "small-map": return <Map {...props} />;
+      case "magnifier": return <Search {...props} />;
+      case "prev-view": return <Undo2 {...props} />;
+      case "next-view": return <Redo2 {...props} />;
+      case "elevation-slope": return <TrendingUp {...props} />;
+      case "cut-fill": return <Combine {...props} />;
+      case "contour": return <Waves {...props} />;
+      case "ballistic": return <Rocket {...props} />;
+      case "p2p-los": return <Crosshair {...props} />;
+      case "viewshed": return <Eye {...props} />;
+      case "range-ring": return <Disc {...props} />;
+      case "radar-coverage": return <Radar {...props} />;
+      case "radio-coverage": return <Radio {...props} />;
+      case "military-symbols": return <Shield {...props} />;
+      case "shortest-path": return <Route {...props} />;
+      case "routing": return <Navigation {...props} />;
+      case "place-search": return <MapPin {...props} />;
+      case "point-location": return <LocateFixed {...props} />;
+      default: return <CircleDot {...props} />;
+    }
+  };
 
   const allExpanded = Object.values(expandedCategories).every(Boolean);
   const query = searchQuery.trim().toLowerCase();
@@ -145,27 +155,43 @@ export default function ToolsDock() {
         type="button"
         onClick={() => setDockCollapsed(false)}
         title="Expand TOOLS panel"
-        className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-[#071121]/95 px-3 py-2 text-xs font-bold tracking-wider text-white shadow-2xl backdrop-blur-md transition hover:border-cyan-400"
+        className="pointer-events-auto flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold tracking-wider shadow-2xl backdrop-blur-md transition"
+        style={{
+          backgroundColor: isDark ? "rgba(10, 22, 40, 0.95)" : "rgba(255, 255, 255, 0.95)",
+          borderColor: `${themeColor}70`,
+          color: themeColor,
+        }}
       >
-        <ChevronLeft className="h-4 w-4 text-cyan-400" />
+        <ChevronLeft className="h-4 w-4" />
         TOOLS
       </button>
     );
   }
 
   return (
-    <aside className="pointer-events-auto flex max-h-[calc(100vh-2rem)] w-[215px] flex-col overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#071121]/95 text-slate-100 shadow-2xl backdrop-blur-md">
+    <aside
+      className={`pointer-events-auto flex max-h-[calc(100vh-6rem)] w-[215px] flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-md ${
+        isDark ? "text-slate-100" : "text-slate-900"
+      }`}
+      style={{
+        backgroundColor: isDark ? "rgba(10, 22, 40, 0.95)" : "rgba(255, 255, 255, 0.95)",
+        borderColor: `${themeColor}60`,
+      }}
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/90 px-3 py-2.5">
-        <span className="text-sm font-extrabold tracking-wider text-white">
-          TOOLS
-        </span>
+      <div
+        className={`flex items-center justify-between border-b px-3 py-2.5 ${
+          isDark ? "border-slate-800" : "border-slate-200"
+        }`}
+      >
+        <span className="text-sm font-extrabold tracking-wider">TOOLS</span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setAllCategoriesExpanded(!allExpanded)}
             title={allExpanded ? "Collapse all categories" : "Expand all categories"}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/80 bg-slate-900/80 text-slate-300 transition hover:border-cyan-400/60 hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-md border transition"
+            style={{ borderColor: `${themeColor}50`, color: themeColor }}
           >
             {allExpanded ? (
               <ChevronsUp className="h-3.5 w-3.5" />
@@ -177,11 +203,12 @@ export default function ToolsDock() {
             type="button"
             onClick={toggleSearchOpen}
             title="Search tools by code or name"
-            className={`flex h-7 w-7 items-center justify-center rounded-md border transition ${
-              searchOpen
-                ? "border-cyan-400 bg-cyan-500/15 text-cyan-300"
-                : "border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-cyan-400/60"
-            }`}
+            className="flex h-7 w-7 items-center justify-center rounded-md border transition"
+            style={{
+              borderColor: searchOpen ? themeColor : `${themeColor}50`,
+              backgroundColor: searchOpen ? `${themeColor}22` : "transparent",
+              color: searchOpen ? themeColor : isDark ? "#e2e8f0" : "#334155",
+            }}
           >
             <Search className="h-3.5 w-3.5" />
           </button>
@@ -189,7 +216,8 @@ export default function ToolsDock() {
             type="button"
             onClick={() => setDockCollapsed(true)}
             title="Collapse dock"
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/80 bg-slate-900/80 text-slate-300 transition hover:border-cyan-400/60 hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-md border transition"
+            style={{ borderColor: `${themeColor}50`, color: themeColor }}
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
@@ -198,19 +226,28 @@ export default function ToolsDock() {
 
       {/* Search bar */}
       {searchOpen && (
-        <div className="border-b border-slate-800/90 px-2.5 py-2">
+        <div
+          className={`border-b px-2.5 py-2 ${
+            isDark ? "border-slate-800" : "border-slate-200"
+          }`}
+        >
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search code/name..."
-            className="w-full rounded-lg border border-slate-700 bg-[#0b182e] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-400 outline-none focus:border-cyan-400"
+            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none ${
+              isDark
+                ? "bg-[#0b182e] text-white placeholder-slate-400"
+                : "bg-slate-50 text-slate-900 placeholder-slate-400"
+            }`}
+            style={{ borderColor: `${themeColor}60` }}
           />
         </div>
       )}
 
       {/* Categories */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-2">
+      <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2">
         {CATEGORIES.map((cat) => {
           const catTools = TOOLS.filter((t) => {
             if (t.category !== cat.id) return false;
@@ -227,26 +264,41 @@ export default function ToolsDock() {
           const isExpanded = query ? true : expandedCategories[cat.id];
 
           return (
-            <div key={cat.id} className="rounded-xl border border-slate-800/60 bg-[#0a1628]/70">
+            <div
+              key={cat.id}
+              className={`rounded-xl border ${
+                isDark
+                  ? "border-slate-800/80 bg-[#0b182e]/75"
+                  : "border-slate-200 bg-slate-50/90"
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => toggleCategory(cat.id)}
-                className="flex w-full items-center justify-between gap-1.5 px-2.5 py-2 text-left transition hover:bg-slate-800/40"
+                className={`flex w-full items-center justify-between gap-1.5 px-2.5 py-2 text-left transition ${
+                  isDark ? "hover:bg-slate-800/50" : "hover:bg-slate-100"
+                }`}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   {CATEGORY_ICONS[cat.id]}
-                  <span className="truncate text-[10px] font-bold tracking-wider text-slate-100">
+                  <span className="truncate text-[10px] font-bold tracking-wider">
                     {cat.label}
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                  <span
+                    className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: `${themeColor}24`,
+                      color: isDark ? "#f8fafc" : "#0f172a",
+                    }}
+                  >
                     {catTools.length}
                   </span>
                   {isExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                    <ChevronDown className="h-3.5 w-3.5" style={{ color: themeColor }} />
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                    <ChevronRight className="h-3.5 w-3.5" style={{ color: themeColor }} />
                   )}
                 </div>
               </button>
@@ -266,6 +318,7 @@ export default function ToolsDock() {
                       (tool.id === "magnifier" && magnifierActive) ||
                       (tool.id === "exaggeration" && exaggeration !== 1) ||
                       activeInteraction?.toolId === tool.id;
+                    const highlighted = !disabled && (isOpen || isEffectActive);
 
                     return (
                       <button
@@ -276,19 +329,41 @@ export default function ToolsDock() {
                         title={`${tool.code} · ${tool.name}${
                           disabled3D ? " (3D Mode Only)" : ""
                         }`}
-                        className={`relative flex h-12 flex-col items-center justify-center rounded-xl border transition ${
+                        className={`relative flex h-12 flex-col items-center justify-center rounded-xl transition ${
                           disabled
-                            ? "cursor-not-allowed border-slate-800 bg-slate-900/50 text-slate-600"
-                            : isOpen
-                            ? "border-cyan-300 bg-[#0284c7] text-white ring-2 ring-cyan-300/60 shadow-lg"
-                            : isEffectActive
-                            ? "border-emerald-400 bg-[#0369a1] text-white"
-                            : "border-[#0ea5e9]/40 bg-[#0277bd] text-white hover:border-cyan-300 hover:bg-[#0288d1]"
+                            ? isDark
+                              ? "cursor-not-allowed border border-slate-800 bg-slate-900/50 text-slate-600"
+                              : "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
+                            : isDark
+                            ? "bg-slate-800/90 hover:bg-slate-700/90"
+                            : "bg-white hover:bg-slate-100 shadow-xs"
                         }`}
+                        style={
+                          highlighted
+                            ? {
+                                borderWidth: "2px",
+                                borderStyle: "solid",
+                                borderColor: themeColor,
+                                boxShadow: `0 0 0 2px ${themeColor}33`,
+                              }
+                            : disabled
+                            ? undefined
+                            : {
+                                borderWidth: "1px",
+                                borderStyle: "solid",
+                                borderColor: isDark ? "rgba(71, 85, 105, 0.55)" : "#e2e8f0",
+                              }
+                        }
                       >
-                        {TOOL_ICONS[tool.id] ?? <CircleDot className="h-5 w-5" />}
+                        {renderToolIcon(tool.id, highlighted, disabled)}
                         {tool.id === "scene-mode" && (
-                          <span className="absolute -bottom-1 right-0.5 rounded bg-slate-950 px-1 text-[9px] font-bold text-cyan-300 ring-1 ring-cyan-400/50">
+                          <span
+                            className="absolute -bottom-1 right-0.5 rounded bg-slate-950 px-1 text-[9px] font-bold"
+                            style={{
+                              color: themeColor,
+                              border: `1px solid ${themeColor}80`,
+                            }}
+                          >
                             {sceneMode}
                           </span>
                         )}

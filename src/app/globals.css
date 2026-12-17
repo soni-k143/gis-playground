@@ -9,3 +9,48 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+/* Dark theme adaptation for floating feature cards & inner controls */
+.workspace-card-dark {
+  background-color: rgba(11, 24, 46, 0.96) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(71, 85, 105, 0.7) !important;
+}
+
+.workspace-card-dark .bg-white,
+.workspace-card-dark .bg-white\/95 {
+  background-color: #10213c !important;
+  color: #f1f5f9 !important;
+}
+
+.workspace-card-dark .bg-slate-50,
+.workspace-card-dark .bg-slate-50\/90,
+.workspace-card-dark .bg-slate-50\/70,
+.workspace-card-dark .bg-slate-100 {
+  background-color: #0b182e !important;
+  color: #cbd5e1 !important;
+}
+
+.workspace-card-dark .text-slate-900,
+.workspace-card-dark .text-slate-800,
+.workspace-card-dark .text-slate-700 {
+  color: #f1f5f9 !important;
+}
+
+.workspace-card-dark .text-slate-600,
+.workspace-card-dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+.workspace-card-dark .border-slate-200,
+.workspace-card-dark .border-slate-200\/80,
+.workspace-card-dark .border-slate-300 {
+  border-color: rgba(71, 85, 105, 0.7) !important;
+}
+
+.workspace-card-dark input:not([type="color"]):not([type="checkbox"]):not([type="range"]),
+.workspace-card-dark select {
+  background-color: #081222 !important;
+  color: #f8fafc !important;
+  border-color: rgba(100, 116, 139, 0.65) !important;
+}

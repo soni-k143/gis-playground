@@ -5,7 +5,11 @@ import { Combine, Pentagon, Square, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import {
   computeCutFillFromSamples,
   generateGridInsidePolygon,
@@ -113,17 +117,8 @@ export default function CutFillPanel() {
         viewer.entities.add({
           id: "cutfill-observer",
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: {
-            pixelSize: 12,
-            color: Cesium.Color.YELLOW,
-            outlineColor: Cesium.Color.BLACK,
-            outlineWidth: 2,
-          },
-          label: {
-            text: `Ref ${(elev ?? 0).toFixed(1)}m`,
-            font: "11px sans-serif",
-            pixelOffset: new Cesium.Cartesian2(0, -16),
-          },
+          billboard: createPinBillboard(Cesium, "#eab308"),
+          label: createClampedLabel(Cesium, `Ref ${(elev ?? 0).toFixed(1)}m`),
         });
         registerEntities(FEATURE_KEY, ["cutfill-observer"]);
         viewer.scene.requestRender();

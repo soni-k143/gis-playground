@@ -6,6 +6,10 @@ import { Navigation, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
+import {
+  createClampedLabel,
+  createPinBillboard,
+} from "@/src/lib/workspace/cesiumHelpers";
 
 const FEATURE_KEY = "routing";
 
@@ -47,17 +51,12 @@ export default function RoutingPanel() {
         viewer.entities.add({
           id,
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: {
-            pixelSize: 10,
-            color: next.length === 1 ? Cesium.Color.LIME : Cesium.Color.CYAN,
-            outlineColor: Cesium.Color.BLACK,
-            outlineWidth: 2,
-          },
-          label: {
-            text: `Stop ${next.length}`,
-            font: "11px sans-serif",
-            pixelOffset: new Cesium.Cartesian2(0, -14),
-          },
+          billboard: createPinBillboard(
+            Cesium,
+            next.length === 1 ? "#22c55e" : "#2563eb",
+            String(next.length)
+          ),
+          label: createClampedLabel(Cesium, `Stop ${next.length}`),
         });
         registerEntities(FEATURE_KEY, [id]);
         viewer.scene.requestRender();

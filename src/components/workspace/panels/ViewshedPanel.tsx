@@ -5,7 +5,11 @@ import { Eye, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import {
   buildViewshedGridCoordinates,
   computeViewshedSectors,
@@ -38,7 +42,8 @@ export default function ViewshedPanel() {
         viewer.entities.add({
           id: "viewshed-center",
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: { pixelSize: 12, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+          billboard: createPinBillboard(Cesium, "#06b6d4"),
+          label: createClampedLabel(Cesium, "Observer"),
         });
         registerEntities(FEATURE_KEY, ["viewshed-center"]);
         viewer.scene.requestRender();
@@ -76,7 +81,7 @@ export default function ViewshedPanel() {
       viewer.entities.add({
         id: "viewshed-center",
         position: Cesium.Cartesian3.fromDegrees(center[0], center[1]),
-        point: { pixelSize: 12, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+        billboard: createPinBillboard(Cesium, "#06b6d4"),
       });
 
       const visColor = Cesium.Color.fromCssColorString("#22c55e").withAlpha(0.45);

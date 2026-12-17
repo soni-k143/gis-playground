@@ -32,6 +32,14 @@ export interface SavedMilitarySymbol {
   notes?: string;
 }
 
+export interface WorkspaceNotification {
+  id: string;
+  title: string;
+  detail: string;
+  time: string;
+  read: boolean;
+}
+
 export interface SavedMilitaryOverlay {
   id: string;
   name: string;
@@ -67,6 +75,12 @@ interface WorkspaceState {
   cameraPitchDeg: number;
   cameraCenter: { lon: number; lat: number; height: number };
   viewportBBox: [number, number, number, number];
+
+  // UI Theme State
+  theme: "light" | "dark";
+  themeColor: string;
+  notificationCount: number;
+  notifications: WorkspaceNotification[];
 
   // Camera View History (last 5 extents)
   viewHistory: CameraExtent[];
@@ -118,6 +132,11 @@ interface WorkspaceState {
     center: { lon: number; lat: number; height: number };
     bbox: [number, number, number, number];
   }) => void;
+  setTheme: (theme: "light" | "dark") => void;
+  setThemeColor: (color: string) => void;
+  setNotificationCount: (count: number) => void;
+  markAllNotificationsRead: () => void;
+  clearNotifications: () => void;
 
   pushViewExtent: (extent: CameraExtent) => void;
   stepPrevView: () => CameraExtent | null;
@@ -148,6 +167,7 @@ interface WorkspaceState {
 
   triggerFeatureReset: (key: string) => void;
   triggerClearAll: () => void;
+  clearAllMap: () => void;
 }
 
 const DEFAULT_GROUPS: LayerGroup[] = [
@@ -205,6 +225,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   cameraPitchDeg: -90,
   cameraCenter: { lon: 78.9629, lat: 20.5937, height: 3500000 },
   viewportBBox: [68.1, 6.5, 97.4, 35.7],
+
+  // UI Theme defaults
+  theme: "dark",
+  themeColor: "#00c4a1",
+  notificationCount: 3,
+  notifications: [
+    {
+      id: "notif-1",
+      title: "Tactical GIS Workspace Ready",
+      detail: "3D Globe & 2D mode switching initialized.",
+      time: "Just now",
+      read: false,
+    },
+    {
+      id: "notif-2",
+      title: "Elevation & Ballistics (3D)",
+      detail: "K-factor refraction set to 1.3333 for LOS & Terrain profiles.",
+      time: "2m ago",
+      read: false,
+    },
+    {
+      id: "notif-3",
+      title: "Layer & Overlay Persistence",
+      detail: "Closing tool cards keeps overlays active until Reset.",
+      time: "5m ago",
+      read: false,
+    },
+  ],
 
   viewHistory: [],
   viewHistoryIndex: -1,
@@ -280,6 +328,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       cameraCenter: center,
       viewportBBox: bbox,
     }),
+  setTheme: (theme) => set({ theme }),
+  setThemeColor: (color) => set({ themeColor: color }),
+  setNotificationCount: (count) => set({ notificationCount: count }),
+  markAllNotificationsRead: () =>
+    set((s) => ({
+      notificationCount: 0,
+      notifications: s.notifications.map((n) => ({ ...n, read: true })),
+    })),
+  clearNotifications: () => set({ notificationCount: 0, notifications: [] }),
+  clearAllMap: () => get().triggerClearAll(),
 
   pushViewExtent: (extent) =>
     set((s) => {

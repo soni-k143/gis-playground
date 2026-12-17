@@ -6,7 +6,11 @@ import { Rocket, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import { computeBallisticTrajectory, type BallisticSolution } from "@/src/lib/workspace/terrainMath";
 
 const FEATURE_KEY = "ballistic";
@@ -36,8 +40,8 @@ export default function BallisticPanel() {
         viewer.entities.add({
           id: "ballistic-launch",
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: { pixelSize: 11, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
-          label: { text: "Launch", font: "11px sans-serif", pixelOffset: new Cesium.Cartesian2(0, -16) },
+          billboard: createPinBillboard(Cesium, "#06b6d4", "L"),
+          label: createClampedLabel(Cesium, "Launch"),
         });
         registerEntities(FEATURE_KEY, ["ballistic-launch"]);
         viewer.scene.requestRender();
@@ -85,8 +89,8 @@ export default function BallisticPanel() {
     const ids = ["ballistic-launch", "ballistic-arc", "ballistic-impact"];
     viewer.entities.add({
       id: "ballistic-launch",
-      position: Cesium.Cartesian3.fromDegrees(launchPt[0], launchPt[1], launchAltM ?? 0),
-      point: { pixelSize: 11, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+      position: Cesium.Cartesian3.fromDegrees(launchPt[0], launchPt[1]),
+      billboard: createPinBillboard(Cesium, "#06b6d4", "L"),
     });
     viewer.entities.add({
       id: "ballistic-arc",
@@ -98,13 +102,9 @@ export default function BallisticPanel() {
     });
     viewer.entities.add({
       id: "ballistic-impact",
-      position: Cesium.Cartesian3.fromDegrees(sol.impactLon, sol.impactLat, launchAltM ?? 0),
-      point: { pixelSize: 12, color: Cesium.Color.RED, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
-      label: {
-        text: `Impact (${(sol.rangeM / 1000).toFixed(2)} km)`,
-        font: "11px sans-serif",
-        pixelOffset: new Cesium.Cartesian2(0, -16),
-      },
+      position: Cesium.Cartesian3.fromDegrees(sol.impactLon, sol.impactLat),
+      billboard: createPinBillboard(Cesium, "#ef4444", "X"),
+      label: createClampedLabel(Cesium, `Impact (${(sol.rangeM / 1000).toFixed(2)} km)`),
     });
 
     registerEntities(FEATURE_KEY, ids);

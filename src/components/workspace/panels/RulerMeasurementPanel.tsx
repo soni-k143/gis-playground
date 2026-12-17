@@ -6,6 +6,7 @@ import { Ruler, Trash2 } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
+import { createClampedLabel } from "@/src/lib/workspace/cesiumHelpers";
 import {
   AREA_UNIT_LABELS,
   formatArea,
@@ -84,14 +85,11 @@ export default function RulerMeasurementPanel() {
             pts[pts.length - 1][0],
             pts[pts.length - 1][1]
           ),
-          label: {
-            text: formatLength(lengthM, useWorkspaceStore.getState().lengthUnit),
-            font: "12px sans-serif",
-            fillColor: Cesium.Color.WHITE,
-            showBackground: true,
-            backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
-            pixelOffset: new Cesium.Cartesian2(0, -16),
-          },
+          label: createClampedLabel(
+            Cesium,
+            formatLength(lengthM, useWorkspaceStore.getState().lengthUnit),
+            -16
+          ),
         });
       } else if (m === "polygon" && pts.length >= 3) {
         const closed = [...pts, pts[0]];
@@ -110,13 +108,11 @@ export default function RulerMeasurementPanel() {
             outlineColor: col,
           },
           position: Cesium.Cartesian3.fromDegrees(center[0], center[1]),
-          label: {
-            text: formatArea(areaM2, useWorkspaceStore.getState().areaUnit),
-            font: "12px sans-serif",
-            fillColor: Cesium.Color.WHITE,
-            showBackground: true,
-            backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
-          },
+          label: createClampedLabel(
+            Cesium,
+            formatArea(areaM2, useWorkspaceStore.getState().areaUnit),
+            -12
+          ),
         });
       } else if (m === "circle") {
         const radiusM = Math.max(turf.distance(pts[0], pts[1], { units: "meters" }), 1);
@@ -134,13 +130,11 @@ export default function RulerMeasurementPanel() {
             outline: true,
             outlineColor: col,
           },
-          label: {
-            text: `r=${formatLength(radiusM, useWorkspaceStore.getState().lengthUnit)}`,
-            font: "12px sans-serif",
-            fillColor: Cesium.Color.WHITE,
-            showBackground: true,
-            backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
-          },
+          label: createClampedLabel(
+            Cesium,
+            `r=${formatLength(radiusM, useWorkspaceStore.getState().lengthUnit)}`,
+            -12
+          ),
         });
       }
 

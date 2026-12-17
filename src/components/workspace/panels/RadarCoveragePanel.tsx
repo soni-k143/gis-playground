@@ -6,7 +6,10 @@ import { Radar, Crosshair, Play } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createPinBillboard,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 import { EARTH_RADIUS_M, DEFAULT_K_FACTOR } from "@/src/lib/workspace/terrainMath";
 
 const FEATURE_KEY = "radar-coverage";
@@ -37,7 +40,7 @@ export default function RadarCoveragePanel() {
         viewer.entities.add({
           id: "radar-site",
           position: Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat),
-          point: { pixelSize: 12, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+          billboard: createPinBillboard(Cesium, "#06b6d4"),
         });
         registerEntities(FEATURE_KEY, ["radar-site"]);
         viewer.scene.requestRender();
@@ -78,8 +81,8 @@ export default function RadarCoveragePanel() {
       const ids: string[] = ["radar-site"];
       viewer.entities.add({
         id: "radar-site",
-        position: Cesium.Cartesian3.fromDegrees(site[0], site[1], siteAlt),
-        point: { pixelSize: 12, color: Cesium.Color.CYAN, outlineColor: Cesium.Color.BLACK, outlineWidth: 2 },
+        position: Cesium.Cartesian3.fromDegrees(site[0], site[1]),
+        billboard: createPinBillboard(Cesium, "#06b6d4"),
       });
 
       let idx = 1;

@@ -1,10 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { MapPin, Search } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
+import {
+  createClampedLabel,
+  createPinBillboard,
+} from "@/src/lib/workspace/cesiumHelpers";
 
 interface PlaceResult {
   id: string;
@@ -33,19 +37,30 @@ export default function PlaceSearchPanel() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceResult[]>(BUILTIN_PLACES);
   const [busy, setBusy] = useState(false);
+  
+  // Debounce ref for search
+  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = query.trim();
+  const performSearch = useCallback(async (searchQuery: string) => {
+    const q = searchQuery.trim();
     if (!q) {
       setResults(BUILTIN_PLACES);
+      setBusy(false);
       return;
     }
+
+    // Cancel any pending request
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    abortControllerRef.current = new AbortController();
 
     setBusy(true);
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}`
+        `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}`,
+        { signal: abortControllerRef.current.signal }
       );
       const data = (await res.json()) as Array<{
         place_id: number;
@@ -67,14 +82,44 @@ export default function PlaceSearchPanel() {
           BUILTIN_PLACES.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()))
         );
       }
-    } catch {
-      setResults(
-        BUILTIN_PLACES.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()))
-      );
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setResults(
+          BUILTIN_PLACES.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()))
+        );
+      }
     } finally {
       setBusy(false);
     }
+  }, []);
+
+  // Handle input change with debounce
+  const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setQuery(value);
+    
+    // Clear previous debounce timer
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+    }
+    
+    // Debounce the search
+    debounceRef.current = setTimeout(() => {
+      performSearch(value);
+    }, 300); // 300ms debounce
   };
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   const flyAndPin = (place: PlaceResult) => {
     const viewer = viewerRef.current;
@@ -86,20 +131,8 @@ export default function PlaceSearchPanel() {
     viewer.entities.add({
       id,
       position: Cesium.Cartesian3.fromDegrees(place.lon, place.lat),
-      point: {
-        pixelSize: 12,
-        color: Cesium.Color.fromCssColorString("#a855f7"),
-        outlineColor: Cesium.Color.WHITE,
-        outlineWidth: 2,
-      },
-      label: {
-        text: place.name.split(",")[0],
-        font: "bold 12px sans-serif",
-        fillColor: Cesium.Color.WHITE,
-        showBackground: true,
-        backgroundColor: Cesium.Color.BLACK.withAlpha(0.75),
-        pixelOffset: new Cesium.Cartesian2(0, -18),
-      },
+      billboard: createPinBillboard(Cesium, "#2563eb"),
+      label: createClampedLabel(Cesium, place.name.split(",")[0]),
     });
     registerEntities(FEATURE_KEY, [id]);
     addLayer({
@@ -132,22 +165,20 @@ export default function PlaceSearchPanel() {
       onReset={handleReset}
       resetLabel="Reset Pins"
     >
-      <form onSubmit={handleSearch} className="flex gap-1.5">
+      <div className="flex gap-1.5">
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={handleQueryChange}
           placeholder="Search city or landmark..."
           className="flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-purple-500"
         />
-        <button
-          type="submit"
-          disabled={busy}
-          className="inline-flex items-center gap-1 rounded-xl bg-purple-600 px-3 py-1.5 font-bold text-white hover:bg-purple-700 disabled:opacity-40"
-        >
-          <Search className="h-3.5 w-3.5" />
-        </button>
-      </form>
+        {busy && (
+          <div className="inline-flex items-center gap-1 rounded-xl bg-purple-600 px-3 py-1.5 font-bold text-white">
+            <Search className="h-3.5 w-3.5 animate-spin" />
+          </div>
+        )}
+      </div>
 
       <div className="max-h-56 space-y-1.5 overflow-y-auto">
         {results.map((r) => (

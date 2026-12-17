@@ -5,7 +5,12 @@ import { LocateFixed, Crosshair, Copy, Check, Navigation } from "lucide-react";
 import FeatureCardShell from "../FeatureCardShell";
 import { useWorkspace } from "../WorkspaceContext";
 import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
-import { formatDMS, sampleTerrainSafe } from "@/src/lib/workspace/cesiumHelpers";
+import {
+  createClampedLabel,
+  createPinBillboard,
+  formatDMS,
+  sampleTerrainSafe,
+} from "@/src/lib/workspace/cesiumHelpers";
 
 const FEATURE_KEY = "point-location";
 
@@ -32,21 +37,9 @@ export default function PointLocationPanel() {
     const id = "point-location-pin";
     viewer.entities.add({
       id,
-      position: Cesium.Cartesian3.fromDegrees(lon, lat, h ?? 0),
-      point: {
-        pixelSize: 12,
-        color: Cesium.Color.fromCssColorString("#a855f7"),
-        outlineColor: Cesium.Color.WHITE,
-        outlineWidth: 2,
-      },
-      label: {
-        text: `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`,
-        font: "11px sans-serif",
-        fillColor: Cesium.Color.WHITE,
-        showBackground: true,
-        backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
-        pixelOffset: new Cesium.Cartesian2(0, -16),
-      },
+      position: Cesium.Cartesian3.fromDegrees(lon, lat),
+      billboard: createPinBillboard(Cesium, "#2563eb"),
+      label: createClampedLabel(Cesium, `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`),
     });
     registerEntities(FEATURE_KEY, [id]);
     addLayer({
