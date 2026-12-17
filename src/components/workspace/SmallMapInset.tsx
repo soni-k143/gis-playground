@@ -3,9 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Compass, LocateFixed, X } from "lucide-react";
 import type * as CesiumType from "cesium";
-import { useWorkspace } from "@/components/workspace/WorkspaceContext";
-import { useWorkspaceStore } from "@/store/useWorkspaceStore";
-import { resetHeadingToNorth } from "@/lib/workspace/cesiumHelpers";
+import { useWorkspace } from "@/src/components/workspace/WorkspaceContext";
+import { useWorkspaceStore } from "@/src/store/useWorkspaceStore";
+import { resetHeadingToNorth } from "@/src/lib/workspace/cesiumHelpers";
 import {
   latToWorldPx,
   lonToWorldPx,
@@ -14,7 +14,7 @@ import {
   worldPxToLon,
   wrapDeltaLon,
   wrapLon,
-} from "@/lib/workspace/tileCache";
+} from "@/src/lib/workspace/tileCache";
 
 const INSET_W = 280;
 const INSET_H = 176;
